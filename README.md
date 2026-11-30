@@ -17,7 +17,7 @@ TX адаптера → RX платы, RX адаптера → TX платы, о
 
 ```bash
 sudo apt update
-sudo apt install -y git python3-venv ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi openocd
+sudo apt install -y git python3-venv ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi stlink-tools openocd
 
 git clone --single-branch --branch fix/demo-release https://github.com/vladromenko/eurobot2026-stm.git
 cd eurobot2026-stm
@@ -30,8 +30,8 @@ cmake --preset bench
 cmake --build --preset bench --target check
 
 # Только при подключённом ST-LINK и подготовленной плате:
-sudo openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
-  -c 'program build/bench/firmware.hex verify reset exit'
+sudo st-info --probe
+sudo st-flash --hot-plug --reset write build/bench/firmware.bin 0x08000000
 
 ./start.sh --list
 ./start.sh /dev/ttyUSB0
@@ -43,6 +43,7 @@ sudo openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
 При повторном запуске в новом SSH-сеансе сборка использует
 `export PATH="$PWD/.venv/bin:$PATH"`; для самого пульта экспорт не нужен.
 Не открывать этот serial-порт одновременно другим пультом.
+Команда st-flash соответствует цели flash этой ветки: hot-plug, без линии NRST.
 
 Проверка интерфейса без платы: `./start.sh --simulate`.
 Если терминал не выделен, подключаться как `ssh -t USER@ROBOT_PC`.
