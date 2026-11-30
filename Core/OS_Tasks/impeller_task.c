@@ -2,9 +2,7 @@
 /**
   ******************************************************************************
   * @file         impeller_task.c
-  * @brief        Runs the impeller state machine (button press, boot pause,
-  *               speed ramp) with a fixed period. Terminal handlers only post
-  *               requests through Impeller.TurnOn()/TurnOff()/SetSpeed().
+  * @brief        Applies the direct PWM request every 10 ms.
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -30,7 +28,7 @@ static void Task(void *arg)
 
 	while(1)
 	{
-    Impeller.Update(IMPELLER_TASK_PERIOD_MS);
+    Impeller.Update();
     vTaskDelay(pdMS_TO_TICKS(IMPELLER_TASK_PERIOD_MS));
 	}
 }

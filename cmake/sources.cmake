@@ -1,5 +1,6 @@
 # Explicit list of compiled sources and include directories.
 set(EUROBOT_SOURCES
+  "Core/OS_Tasks/bench_task.c"
   "Core/OS_Tasks/buttons_callback_task.c"
   "Core/OS_Tasks/buttons_poll_task.c"
   "Core/OS_Tasks/demo_task.c"

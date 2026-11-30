@@ -27,6 +27,8 @@ BOARD_GRAIL_LIFT_DOWN = 0x14
 BOARD_GRIPPER_VERTICAL = 0x15
 BOARD_TOGGLE_CURSOR = 0x16
 BOARD_GRIPPER_SLIDE = 0x17
+BOARD_TOGGLE_PUMPS = 0x21
+BOARD_TOGGLE_VALVES = 0x22
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
@@ -37,7 +39,7 @@ GRIPPER_MAX_MM = 255
 RACK_MIN_MM, RACK_MAX_MM = -37, 38
 
 # enum impeller_state_e in impeller.h
-IMPELLER_STATES = {0: 'выкл', 1: 'включается', 2: 'ВКЛ', 3: 'выключается'}
+IMPELLER_STATES = {0: 'выкл', 2: 'ВКЛ'}
 IMPELLER_DUTY_STEP = 5
 IMPELLER_DEFAULT_DUTY = 75  # IMPELLER_DEFAULT_DUTY_PCT, used if the board does not answer
 
@@ -56,6 +58,7 @@ HELP = [
     'Q/E        поворот влево / вправо  Пробел    стоп',
     'M          моторы вкл/выкл (арм)   +/-       линейная скорость, [ ]  угловая',
     'P / O      насосы вкл / выкл       G / F     захват: цикл / закрыть (0)',
+    'N / Z      клапаны 1–3 вкл / выкл',
     'I          пинг                    B         батарея',
     'V          скорость с энкодеров    C / R     координаты / сброс в 0',
     'U / J      гриппер вверх / вниз    H         курсор горизонт. / вертик.',
@@ -137,7 +140,12 @@ class Robot:
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
 
     def pump(self, on):
-        self.request(BOARD_POWER_ON_PUMP if on else BOARD_POWER_OFF_PUMP)
+        self.vacuum_mask(BOARD_TOGGLE_PUMPS, 7 if on else 0)
+
+    def vacuum_mask(self, command, mask):
+        data = self.request(command, bytes([1, mask]))
+        if data != b'\x01':
+            raise RuntimeError('насосы/клапаны: команда отклонена')
 
     def gripper_move(self, command, payload, title):
         timeout, self.timeout = self.timeout, GRIPPER_TIMEOUT
@@ -162,11 +170,11 @@ class Robot:
         finally:
             self.timeout = timeout
         if data != b'\x01':
-            raise RuntimeError('не дошёл: таймаут, идёт калибровка, лифт занят или едет гриппер')
+            raise RuntimeError('не дошёл: таймаут, лифт занят или едет гриппер')
         return 'ок'
 
     def impeller_answer(self, command, payload, title):
-        """Returns (state, duty on the pin %, set duty %); the answer comes before the press."""
+        """Returns (state, duty on the pin %, set duty %); the requested PWM is applied on the next task cycle."""
         data = self.request(command, payload)
         if len(data) != 4:
             raise RuntimeError(f'длина ответа импеллера {len(data)} вместо 4')
@@ -300,6 +308,10 @@ class Teleop:
         elif char == 'o':
             if self.call('насосы выкл', lambda: self.robot.pump(False)):
                 self.pump = False
+        elif char == 'n':
+            self.call('клапаны вкл', lambda: self.robot.vacuum_mask(BOARD_TOGGLE_VALVES, 7))
+        elif char == 'z':
+            self.call('клапаны выкл', lambda: self.robot.vacuum_mask(BOARD_TOGGLE_VALVES, 0))
         elif char == 'g':
             self.call('захват цикл', lambda: self.robot.gripper(1))
         elif char == 'f':
@@ -359,7 +371,7 @@ class Teleop:
         lines += HELP + ['']
         lines.append(f'Моторы: {"ВКЛЮЧЕНЫ" if self.armed else "выключены"}   Насосы: {pump}')
         lines.append(f'Гриппер: {self.gripper_height} мм, курсор {"горизонт." if self.cursor_horizontal else "вертик."}, рейка {self.rack_mm:+d} мм')
-        lines.append(f'Импеллер: {impeller}, скважность {self.impeller_duty}% (≈ {self.impeller_duty * 3.3 / 100:.2f} В)')
+        lines.append(f'Импеллер: {impeller}, скважность {self.impeller_duty}% (1 кГц, уровень 3,3 В)')
         lines.append(f'Лимиты: {self.linear:.2f} м/с, {self.angular:.2f} рад/с')
         lines.append(f'Отправлено: dx={speed[0]:+.2f} dy={speed[1]:+.2f} dphi={speed[2]:+.2f}')
         lines += [''] + self.log
@@ -421,6 +433,8 @@ def impeller_once(robot, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--pump-mask', type=lambda value: int(value, 0), help='маска насосов 0..15: биты 0..3 = PO1/3/5/7')
+    parser.add_argument('--valve-mask', type=lambda value: int(value, 0), help='маска клапанов 0..15: биты 0..3 = PO2/4/6/8')
     parser.add_argument('--list', action='store_true', help='показать последовательные порты')
     parser.add_argument('--port')
     parser.add_argument('--baudrate', type=int, default=921600)
@@ -444,7 +458,7 @@ def main():
     parser.add_argument('--impeller', choices=('on', 'off', 'status'),
                         help='отправить одну команду импеллеру и выйти, без клавиатурного управления')
     parser.add_argument('--impeller-duty', '--impeller-speed', dest='impeller_duty', type=int,
-                        help='скважность ШИМ импеллера, %% (0..100): на фильтре 3,3 В × %%; '
+                        help='заполнение PWM 1 кГц, %% (0..100), уровень 3,3 В; '
                              'по умолчанию — заданная в прошивке (после сброса 75); '
                              'без --impeller — только задать скважность, не включая и не выключая')
     args = parser.parse_args()
@@ -462,6 +476,11 @@ def main():
         return
     if not args.port:
         parser.error('укажите --port из списка --list')
+    for mask in (args.pump_mask, args.valve_mask):
+        if mask is not None and not 0 <= mask <= 15:
+            parser.error('маска насосов/клапанов должна быть 0..15')
+    if (args.pump_mask is not None or args.valve_mask is not None) and (args.impeller is not None or args.impeller_duty is not None):
+        parser.error('команды насосов/клапанов и импеллера запускайте отдельно')
     if args.impeller_duty is not None and not 0 <= args.impeller_duty <= 100:
         parser.error('--impeller-duty должна быть 0..100')
     if not 0 < args.gripper_step <= 255 or args.rack_step <= 0:
@@ -475,6 +494,13 @@ def main():
     with serial.Serial(args.port, args.baudrate, bytesize=8, parity='N', stopbits=1,
                        timeout=0.01, write_timeout=1, xonxoff=False, rtscts=False, dsrdtr=False) as port:
         port.reset_input_buffer()
+        if args.pump_mask is not None or args.valve_mask is not None:
+            robot = Robot(port, args.timeout)
+            for cmd, mask in ((BOARD_TOGGLE_PUMPS, args.pump_mask), (BOARD_TOGGLE_VALVES, args.valve_mask)):
+                if mask is not None:
+                    robot.vacuum_mask(cmd, mask)
+                    print(f'OK: команда 0x{cmd:02X}, маска {mask:#x}')
+            return
         if args.impeller or args.impeller_duty is not None:
             impeller_once(Robot(port, args.timeout), args)
             return

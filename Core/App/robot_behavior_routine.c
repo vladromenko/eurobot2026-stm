@@ -28,6 +28,11 @@
 #include "hw_instance.h"
 #include "impeller.h"
 #include "stepper.h"
+#include "pwm.h"
+#include "spi_gpo.h"
+#include "spi_gpo_defines.h"
+#include "board_gpio_defines.h"
+#include "stm32f4xx_ll_gpio.h"
 
 struct robot_ctrl_s robot_ctrl;
 QueueHandle_t button_callbacks_queue_handle = NULL;
@@ -82,13 +87,25 @@ void MaxonsStop(void)
 
 void StopAllActuators(void)
 {
-					// MaxonsDisable(); // DBG off
-	Impeller.TurnOff();
-	Stepper.StopMotor(STEPPER_MOTOR_1);
-	Stepper.StopMotor(STEPPER_MOTOR_2);
+  const struct hw_instance_s* hw = GetHwInstance();
+  MaxonsStop();
+  MaxonsDisable();
+  Impeller.TurnOff();
+  Stepper.StopMotor(STEPPER_MOTOR_4);
+  Stepper.StopMotor(STEPPER_MOTOR_3);
+  Stepper.Disable(STEPPER_MOTOR_4);
+  Stepper.Disable(STEPPER_MOTOR_3);
+  hw->spi_gpo->ResetOutputPin(SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_2 |
+      SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_5 |
+      SPI_POWER_OUTPUT_6 | SPI_POWER_OUTPUT_7 | SPI_POWER_OUTPUT_8);
+  PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
+  PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
+  LL_GPIO_ResetOutputPin(GPIOA, PWM5_PA0 | PWM6_PA1);
+  PWM.Disable(PWM_OUTPUT_5);
+  PWM.Disable(PWM_OUTPUT_6);
+  for (enum bus_devices_e dev = GRIPPER_TOP; dev <= GRIPPER_PINION; ++dev)
+    hw->dynamixel_ax->TorqueDisable(hw->bus_devices[dev].usart, hw->bus_devices[dev].id);
 }
-
-
 
 
 void ButtonsCallback(enum buttons_e button_id, enum button_callback_type_s callback_type, enum button_action_e button_action, enum button_state_e button_state)

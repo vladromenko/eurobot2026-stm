@@ -42,6 +42,7 @@ extern const struct os_task_base_s ButtonsCallbackTask;
 extern const struct os_task_base_s ButtonsPollTask;
 extern const struct os_task_base_s DemoTask;
 extern const struct os_task_base_s GameTask;
+extern const struct os_task_base_s BenchTask;
 extern const struct os_task_base_s OdometryTask;
 extern const struct os_task_base_s TerminalTask;
 extern const struct os_task_base_s GripperTask;

@@ -42,6 +42,7 @@
 #include "hw_instance.h"
 #include "stepper.h"
 #include "impeller.h"
+#include "bench_control.h"
 
 extern uint8_t gripper_state;
 extern volatile uint8_t gripper_cmd;
@@ -59,7 +60,7 @@ extern volatile uint8_t grail_lift_ready;
 
 static void Ping(uint8_t* data, uint8_t data_length)
 {
-  LL_GPIO_TogglePin(GPIOD, PWM2_PD14);
+  /* Ping must not toggle any actuator output. */
 
   struct terminal_response_s terminal_response;
 
@@ -221,30 +222,66 @@ static void ToggleGripper(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
+/* Same output assignment and mask bit order as lymunt-2026.
+   Both historical gripper IDs refer to the same physical vacuum outputs. */
+static void SetVacuumMask(uint8_t mask, uint8_t valves)
+{
+  const uint32_t pumps[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
+                             SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
+  const uint32_t valve_pins[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
+                                 SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
+  const uint32_t* pins = valves ? valve_pins : pumps;
+  uint32_t selected = 0, unselected = 0;
+  for(uint8_t i = 0; i < 4; ++i){
+    if(mask & (1U << i)) selected |= pins[i];
+    else unselected |= pins[i];
+  }
+  /* Do not briefly energize unselected loads, or touch L6474 reset bits. */
+  GetHwInstance()->spi_gpo->ResetOutputPin(unselected);
+  GetHwInstance()->spi_gpo->SetOutputPin(selected);
+}
+
 static void PumpOn(uint8_t* data, uint8_t data_length)
 {
-  const struct hw_instance_s* hw = GetHwInstance();
-  struct terminal_response_s terminal_response;
-
-  hw->spi_gpo->SetOutputPin(SPI_POWER_OUTPUT_1|SPI_POWER_OUTPUT_2|SPI_POWER_OUTPUT_3|SPI_POWER_OUTPUT_4);
-
-  terminal_response.cmd = BOARD_POWER_ON_PUMP;
-  terminal_response.data_length = 0;
-
-  Terminal.SendResponse(&terminal_response);
+  (void)data;
+  (void)data_length;
+  SetVacuumMask(0x07, 0);  /* Three demo pumps: PO1, PO3, PO5. */
+  struct terminal_response_s response;
+  response.cmd = BOARD_POWER_ON_PUMP;
+  response.data_length = 0;
+  Terminal.SendResponse(&response);
 }
 
 static void PumpOff(uint8_t* data, uint8_t data_length)
 {
-  const struct hw_instance_s* hw = GetHwInstance();
-  struct terminal_response_s terminal_response;
+  (void)data;
+  (void)data_length;
+  SetVacuumMask(0, 0);
+  struct terminal_response_s response;
+  response.cmd = BOARD_POWER_OFF_PUMP;
+  response.data_length = 0;
+  Terminal.SendResponse(&response);
+}
 
-  hw->spi_gpo->ResetOutputPin(SPI_POWER_OUTPUT_1|SPI_POWER_OUTPUT_2|SPI_POWER_OUTPUT_3|SPI_POWER_OUTPUT_4);
+static void SetVacuum(uint8_t cmd, uint8_t valves, uint8_t* data, uint8_t data_length)
+{
+  uint8_t valid = data_length == 2 && (data[0] == 1 || data[0] == 2) && data[1] <= 0x0F;
+  if(valid) SetVacuumMask(data[1], valves);
+  struct terminal_response_s response;
+  response.cmd = cmd;
+  response.data[0] = valid;
+  response.data_length = 1;
+  Terminal.SendResponse(&response);
+}
 
-  terminal_response.cmd = BOARD_POWER_OFF_PUMP;
-  terminal_response.data_length = 0;
+static void TogglePumps(uint8_t* data, uint8_t data_length)
+{
+  SetVacuum(BOARD_TOGGLE_PUMPS, 0, data, data_length);
+}
 
-  Terminal.SendResponse(&terminal_response);
+static void ToggleValves(uint8_t* data, uint8_t data_length)
+{
+  SetVacuum(BOARD_TOGGLE_VALVES, 1, data, data_length);
 }
 
 
@@ -264,7 +301,7 @@ static void SendImpellerResponse(uint8_t cmd, uint8_t status)
 static void ImpellerOn(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  data[0] - PWM duty, 0..100 % (limited by IMPELLER_MAX_DUTY_PCT); no data - keep the set duty.
+   *  data[0] - PWM duty, 0..100 %; no data - keep the set duty.
    *  Turns the impeller on if it is off, otherwise only changes the duty.
    *  Response: [status, state, duty on the pin %, set duty %].
    */
@@ -301,7 +338,7 @@ static void ImpellerGetState(uint8_t* data, uint8_t data_length)
 static void ImpellerSetDuty(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  data[0] - PWM duty, 0..100 % (limited by IMPELLER_MAX_DUTY_PCT).
+   *  data[0] - PWM duty, 0..100 %.
    *  Applied at once while starting or on, otherwise used by the next turn on. No press.
    *  Response: [status, state, duty on the pin %, set duty %].
    */
@@ -315,11 +352,11 @@ static void ImpellerSetDuty(uint8_t* data, uint8_t data_length)
   SendImpellerResponse(BOARD_IMPELLER_SET_DUTY, status);
 }
 
-/* data[0] - travel, mm. Response after the move: 1 - moved, 0 - fault, timeout, bottom switch or busy */
+/* data[0] - travel, mm. Response after the move: 1 - moved, 0 - fault, timeout or busy */
 static void GrailLiftStep(uint8_t cmd, uint8_t direction, uint8_t* data, uint8_t data_length)
 {
   uint8_t status = 0;
-  // Rejected while the lift is homing at startup
+  // Rejected only before driver initialization or while a command is pending
   if(data_length == 1 && grail_lift_ready && !grail_lift_cmd){
     grail_lift_step = data[0];
     grail_lift_cmd = direction;
@@ -399,7 +436,7 @@ static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms
 
 static void GripperVertical(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0] - height, mm from the power-on position (Stepper 1)  */
+  /*  data[0] - height, mm from the power-on position (Stepper 4)  */
   if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
     gripper_height = data[0];
   RunGripperCmd(BOARD_GRIPPER_VERTICAL, (data_length >= 1) ? GRIPPER_CMD_VERTICAL : GRIPPER_CMD_NONE, 5000);
@@ -421,7 +458,89 @@ static void SlideGripper(uint8_t* data, uint8_t data_length)
   RunGripperCmd(BOARD_GRIPPER_SLIDE, (data_length >= 4) ? GRIPPER_CMD_SLIDE : GRIPPER_CMD_NONE, 2000);
 }
 
+static void BenchReply(uint8_t cmd, uint8_t result)
+{
+  struct terminal_response_s response;
+  response.cmd = cmd;
+  response.data[0] = result;
+  response.data_length = 1;
+  Terminal.SendResponse(&response);
+}
+
+static void BenchStatusCmd(uint8_t* data, uint8_t length)
+{
+  (void)data;
+  if (length != 0) { BenchReply(BOARD_BENCH_STATUS, BENCH_INVALID); return; }
+  struct bench_state_s state;
+  BenchGetState(&state);
+  struct terminal_response_s response;
+  response.cmd = BOARD_BENCH_STATUS;
+  memcpy(response.data, "EBT1", 4);
+  response.data[4] = 2;
+  response.data[5] = state.ready;
+  response.data[6] = state.device;
+  response.data[7] = state.phase;
+  response.data[8] = state.result;
+  Word32_ToByte(&state.value, response.data + 9);
+  Word16_ToByte(&state.sequence, response.data + 13);
+  response.data_length = 15;
+  Terminal.SendResponse(&response);
+}
+
+static void BenchRunCmd(uint8_t* data, uint8_t length)
+{
+  int32_t value;
+  uint16_t duration;
+  if (length != 7) { BenchReply(BOARD_BENCH_RUN, BENCH_INVALID); return; }
+  ByteTo_Word32(data + 1, &value);
+  ByteTo_Word16(data + 5, &duration);
+  BenchReply(BOARD_BENCH_RUN, BenchSubmit(data[0], value, duration));
+}
+
+static void BenchJogCmd(uint8_t* data, uint8_t length)
+{
+  int32_t value;
+  if (length != 5) { BenchReply(BOARD_BENCH_JOG, BENCH_INVALID); return; }
+  ByteTo_Word32(data + 1, &value);
+  BenchReply(BOARD_BENCH_JOG, BenchJog(data[0], value));
+}
+
+static void BenchHeartbeatCmd(uint8_t* data, uint8_t length)
+{
+  (void)data;
+  if (length != 0) { BenchReply(BOARD_BENCH_HEARTBEAT, BENCH_INVALID); return; }
+  BenchHeartbeat();
+  BenchReply(BOARD_BENCH_HEARTBEAT, BENCH_OK);
+}
+
+static void BenchStopCmd(uint8_t* data, uint8_t length)
+{
+  (void)data;
+  if (length != 0) { BenchReply(BOARD_BENCH_STOP, BENCH_INVALID); return; }
+  BenchStop();
+  BenchReply(BOARD_BENCH_STOP, BENCH_OK); /* scheduled, status confirms completion */
+}
+
+static void BenchReadCmd(uint8_t* data, uint8_t length)
+{
+  if (length != 1) { BenchReply(BOARD_BENCH_READ, BENCH_INVALID); return; }
+  struct terminal_response_s response;
+  int32_t value = 0, extra = 0;
+  response.cmd = BOARD_BENCH_READ;
+  response.data[0] = BenchRead(data[0], &value, &extra);
+  Word32_ToByte(&value, response.data + 1);
+  Word32_ToByte(&extra, response.data + 5);
+  response.data_length = 9;
+  Terminal.SendResponse(&response);
+}
+
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_Ping] = Ping,
+                                                                                              [BOARD_BENCH_STATUS] = BenchStatusCmd,
+                                                                                              [BOARD_BENCH_RUN] = BenchRunCmd,
+                                                                                              [BOARD_BENCH_JOG] = BenchJogCmd,
+                                                                                              [BOARD_BENCH_HEARTBEAT] = BenchHeartbeatCmd,
+                                                                                              [BOARD_BENCH_STOP] = BenchStopCmd,
+                                                                                              [BOARD_BENCH_READ] = BenchReadCmd,
                                                                                               [BOARD_AX_GetAngle] = AX_GetAngle,
                                                                                               [BOARD_AX_SetAngle] = AX_SetAngle,
                                                                                               [BOARD_SetSpeed] = SetRobotSpeed,
@@ -431,6 +550,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GetBatteryState] = GetBatteryState,
                                                                                               [BOARD_Set_BMS_CalibrationValue] = Set_BMS_CalibrationValue,
                                                                                               [BOARD_TOGGLE_GRIPPER] = ToggleGripper,
+                                                                                              [BOARD_TOGGLE_PUMPS] = TogglePumps,
+                                                                                              [BOARD_TOGGLE_VALVES] = ToggleValves,
                                                                                               [BOARD_POWER_ON_PUMP] = PumpOn,
                                                                                               [BOARD_POWER_OFF_PUMP] = PumpOff,
                                                                                               [BOARD_IMPELLER_ON] = ImpellerOn,
