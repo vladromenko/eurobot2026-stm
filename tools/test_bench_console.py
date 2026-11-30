@@ -168,6 +168,21 @@ class KeyboardTests(unittest.TestCase):
         self.panel.process([ord('s')])
         self.assertEqual(self.jogs(), [(11,1510),(11,1520),(11,1510)])
 
+    def test_pwm6_reverse_and_target_remain_visible_after_release(self):
+        self.panel.select(12)
+        self.assertIn('команды ещё не было', self.panel.servo_status())
+        self.panel.process([ord('w')])
+        self.panel.process([ord('s')])
+        self.panel.process([ord('s')])
+        self.assertEqual(self.jogs(), [(12,1510),(12,1500),(12,1490)])
+        self.now += 0.2
+        self.panel.tick()
+        self.assertFalse(self.panel.holding)
+        line = self.panel.servo_status()
+        self.assertIn('1490 мкс', line)
+        self.assertIn('S/−', line)
+        self.assertIn('выключены', line)
+
     def test_dynamixel_jog_reads_angle_before_targeting(self):
         self.panel.select(15)
         self.panel.process([ord('w')])

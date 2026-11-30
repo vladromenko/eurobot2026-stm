@@ -314,6 +314,7 @@ class KeyboardPanel:
         self.amount = {1: 10000, 2: 10000, 3: 10000, 10: 10,
                        11: 10, 12: 10, 13: 5, 14: 80, 15: 2, 16: 2, 17: 50}
         self.servo_goal = {11: 1500, 12: 1500}
+        self.servo_last_key = {11: None, 12: None}
         self.holding = False
         self.last_key = self.last_status = 0.0
         self.message = 'Готов. Ничего не включено.'
@@ -394,6 +395,7 @@ class KeyboardPanel:
         self.console.checked(JOG, struct.pack('<Bi', command_device, value))
         if device in (11, 12):
             self.servo_goal[device] = value
+            self.servo_last_key[device] = 'S/−' if negative else 'W/+'
         self.last_key = self.clock()
         self.holding = self.console.active = True
         self.message = f'{DEVICES[command_device][0]}: {value}; нет повтора клавиши → стоп.'
@@ -440,6 +442,16 @@ class KeyboardPanel:
                 self.holding = self.console.active = False
                 self.message = 'Ошибка устройства: ' + RESULTS.get(state.result, str(state.result))
 
+    def servo_status(self):
+        if self.selected not in (11, 12):
+            return ''
+        device = self.selected
+        last_key = self.servo_last_key[device]
+        if last_key is None:
+            return 'Серво: команды ещё не было; начальная программная цель 1500 мкс.'
+        signal = 'запрошены' if self.holding else 'выключены'
+        return f'Цель: {self.servo_goal[device]} мкс | клавиша {last_key} | импульсы {signal}'
+
     def draw(self, screen):
         screen.erase()
         height, width = screen.getmaxyx()
@@ -447,7 +459,7 @@ class KeyboardPanel:
         lines = [f'Eurobot — {"СИМУЛЯЦИЯ" if self.console.simulated else "SSH keyboard control"}',
                  f'Выбрано: {name} | {connection}',
                  f'Шаг/скорость: {self.amount.get(self.selected, 1)} | {units}',
-                 '',
+                 self.servo_status(),
                  '1 база   2 Maxon 1/2/3   3 насосы 1/2/3   4 клапаны 1/2/3',
                  '5 воздуходуйка   6 серво кубка   7 шаговики   8 Dynamixel',
                  'Повтор цифры — следующее устройство группы. Tab / Shift+Tab — все устройства.',
