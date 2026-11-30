@@ -19,3 +19,7 @@ __pycache__/
 
 # Local Python environment for tools/
 /.venv/
+
+# Per-robot calibration from the terminal menu
+/bench_settings*.json
+/bench_settings*.json.tmp

@@ -91,13 +91,13 @@ void StopAllActuators(void)
   MaxonsStop();
   MaxonsDisable();
   Impeller.TurnOff();
-  Stepper.StopMotor(STEPPER_MOTOR_4);
-  Stepper.StopMotor(STEPPER_MOTOR_3);
-  Stepper.Disable(STEPPER_MOTOR_4);
-  Stepper.Disable(STEPPER_MOTOR_3);
-  hw->spi_gpo->ResetOutputPin(SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_2 |
-      SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_5 |
-      SPI_POWER_OUTPUT_6 | SPI_POWER_OUTPUT_7 | SPI_POWER_OUTPUT_8);
+  Stepper.StopMotor(STEPPER_MOTOR_1);
+  Stepper.StopMotor(STEPPER_MOTOR_2);
+  Stepper.Disable(STEPPER_MOTOR_1);
+  Stepper.Disable(STEPPER_MOTOR_2);
+  /* All power outputs off, preserving the four L6474 reset control bits. */
+  hw->spi_gpo->ResetOutputPin(SPI_GPO_ALL & ~(SPI_L6474_NRST1 | SPI_L6474_NRST2 |
+      SPI_L6474_NRST3 | SPI_L6474_NRST4));
   PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
   LL_GPIO_ResetOutputPin(GPIOA, PWM5_PA0 | PWM6_PA1);

@@ -25,5 +25,7 @@ uint8_t BenchJog(uint8_t device, int32_t value);
 void BenchHeartbeat(void);
 void BenchStop(void);
 void BenchGetState(struct bench_state_s* state);
+uint8_t BenchSetOutputs(const uint8_t outputs[6]);
+uint8_t BenchProbe(uint8_t bus, uint8_t id, uint8_t* bus_error);
 uint8_t BenchRead(uint8_t device, int32_t* value, int32_t* extra);
 #endif

@@ -20,7 +20,7 @@ static int port3,port4,port6;
 #define USART6 (&port6)
 enum bus_devices_e{MAXON_MOTOR_1,MAXON_MOTOR_2,MAXON_MOTOR_3,BMS_BOARD,GRIPPER_TOP,GRIPPER_BOTTOM,GRIPPER_CURSOR,GRIPPER_PINION,BUS_DEVICES_NUMBER};
 struct bus_device_s{USART_TypeDef* usart;uint8_t id;};
-enum {STEPPER_MOTOR_3=2,STEPPER_MOTOR_4=3,PWM_OUTPUT_5=4,PWM_OUTPUT_6=5};
+enum {STEPPER_MOTOR_1=0,STEPPER_MOTOR_2=1,PWM_OUTPUT_5=4,PWM_OUTPUT_6=5};
 #define GPIOA 1
 #define PWM5_PA0 1
 #define PWM6_PA1 2
@@ -52,11 +52,11 @@ static const struct hw_instance_s* GetHwInstance(void){return &hw;}
 post = r'''
 int main(void){
  StopAllActuators();
- uint32_t vacuum=SPI_POWER_OUTPUT_1|SPI_POWER_OUTPUT_2|SPI_POWER_OUTPUT_3|SPI_POWER_OUTPUT_4|SPI_POWER_OUTPUT_5|SPI_POWER_OUTPUT_6|SPI_POWER_OUTPUT_7|SPI_POWER_OUTPUT_8;
+ uint32_t vacuum=SPI_GPO_ALL & ~(SPI_L6474_NRST1|SPI_L6474_NRST2|SPI_L6474_NRST3|SPI_L6474_NRST4);
  assert(outputs==(0xFFFFFF & ~vacuum));
- assert(stopped==12 && disabled==12 && pwm_disabled==48 && gpio_low==3);
+ assert(stopped==3 && disabled==3 && pwm_disabled==48 && gpio_low==3);
  assert(maxon_zero==7 && maxon_disabled==7 && dx_disabled==15 && blower_off==1);
- puts("PASS: actual global stop zeroes/disables all Maxons, stepper 3/4, PWM5/6, vacuum outputs, Dynamixel torque and blower");
+ puts("PASS: actual global stop zeroes/disables all Maxons, stepper 1/2, PWM5/6, vacuum outputs, Dynamixel torque and blower");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-stop-') as tmp:

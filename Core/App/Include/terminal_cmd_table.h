@@ -49,10 +49,10 @@
 
 #define BOARD_TOGGLE_GRAIL_PICK_GRIPPER     0x11  /* Toggle the PWM5 servo between closed and open */
 #define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x12  /* Toggle the PWM6 servo between closed and open */
-#define BOARD_GRAIL_LIFT_UP                 0x13  /* Raise the grail lift (Stepper 3) by N mm */
-#define BOARD_GRAIL_LIFT_DOWN               0x14  /* Lower the grail lift (Stepper 3) by N mm */
+#define BOARD_GRAIL_LIFT_UP                 0x13  /* Raise the grail lift (Stepper 2) by N mm */
+#define BOARD_GRAIL_LIFT_DOWN               0x14  /* Lower the grail lift (Stepper 2) by N mm */
 
-#define BOARD_GRIPPER_VERTICAL              0x15  /* Gripper height (Stepper 4), mm from the power-on position */
+#define BOARD_GRIPPER_VERTICAL              0x15  /* Gripper height (Stepper 1), mm from the power-on position */
 #define BOARD_TOGGLE_CURSOR                 0x16  /* Cursor dynamixel: 1 horizontal, 0 vertical */
 #define BOARD_GRIPPER_SLIDE                 0x17  /* Slide the gripper along the rack (pinion dynamixel), int32 mm */
 
@@ -69,8 +69,11 @@
 
 #define BOARD_BENCH_JOG                   0x75 /* device u8, value i32; lease 180 ms per real key event */
 
+#define BOARD_BENCH_PROBE                 0x76 /* bus 1=Maxon USART6/2=DXL USART3, id; status, bus error */
+#define BOARD_BENCH_OUTPUTS               0x77 /* six output numbers: pumps 1..3, valves 1..3; idle only */
+
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_BENCH_JOG + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_BENCH_OUTPUTS + 1)
 
 
 #ifdef __cplusplus

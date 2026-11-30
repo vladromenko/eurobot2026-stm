@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-STATUS, RUN, HEARTBEAT, STOP, READ, JOG = range(0x70, 0x76)
+STATUS, RUN, HEARTBEAT, STOP, READ, JOG, PROBE, OUTPUTS = range(0x70, 0x78)
 RESULTS = {0: 'неверные параметры', 1: 'OK', 2: 'занято', 3: 'плата ещё не готова',
            4: 'нет ответа устройства / ошибка шины', 5: 'таймаут движения',
            6: 'потеря связи с пультом', 7: 'остановлено пользователем'}
@@ -29,8 +29,8 @@ DEVICES = {
     10: ('blower', 'PWM8, 1 кГц', 'заполнение PWM, %', 1, 100),
     11: ('cup_pick', 'PWM5', 'импульс RC-серво, мкс', 500, 2500),
     12: ('cup_shelf', 'PWM6', 'импульс RC-серво, мкс', 500, 2500),
-    13: ('pump_lift', 'Stepper Output 4', 'относительные полные шаги; + вверх, − вниз; 25/мм', -40000, 40000),
-    14: ('cup_lift', 'Stepper Output 3', 'относительные микрошаги; + вверх, − вниз; ~400/мм', -40000, 40000),
+    13: ('pump_lift', 'Stepper Output 1', 'относительные полные шаги; + вверх, − вниз; 25/мм', -40000, 40000),
+    14: ('cup_lift', 'Stepper Output 2', 'относительные микрошаги; + вверх, − вниз; ~400/мм', -40000, 40000),
     15: ('cursor', 'USART3, ID 13', 'абсолютный угол, градусы', 0, 300),
     16: ('rack', 'USART3, ID 106', 'абсолютный угол, градусы', 0, 300),
     17: ('base', 'три Maxon / USART6', 'вперёд/назад, мм/с', -200, 200),
@@ -90,8 +90,8 @@ class State:
 
 
 def decode_state(data):
-    if len(data) != 15 or data[:5] != b'EBT1\x02':
-        raise RuntimeError('несовместимая прошивка: нужен демо-релиз с EBT1 v2; команды запуска не отправлены')
+    if len(data) != 15 or data[:5] != b'EBT1\x03':
+        raise RuntimeError('несовместимая прошивка: нужен демо-релиз с EBT1 v3; команды запуска не отправлены')
     state = State(*struct.unpack('<BBBBiH', data[5:]))
     if state.ready not in (0, 1) or state.device not in range(20) or state.phase not in range(len(PHASES)) or state.result not in RESULTS:
         raise RuntimeError('несовместимое состояние прошивки')
@@ -102,8 +102,8 @@ def validate(device, value, seconds):
     low, high = DEVICES[device][3:]
     if not low <= value <= high or (device in (1, 2, 3, 13, 14, 17, 18, 19) and value == 0):
         raise ValueError(f'значение: {low}..{high}; нулевое движение двигателя не запускается')
-    if not math.isfinite(seconds) or not 0.1 <= seconds <= 10:
-        raise ValueError('длительность: 0.1..10 секунд')
+    if not math.isfinite(seconds) or not (seconds == 0 or 0.1 <= seconds <= 60):
+        raise ValueError('длительность: 0 (до STOP) или 0.1..60 секунд')
 
 
 class Simulator:
@@ -112,6 +112,7 @@ class Simulator:
         self.state = State(1, 0, 0, 0, 0, 0)
         self.until = self.feed = 0.0
         self.jog = False
+        self.outputs = [1,3,5,2,4,6]
         self.values = {11: 1500, 12: 1500, 15: 80, 16: 148}
         self.lock = threading.Lock()
 
@@ -125,7 +126,7 @@ class Simulator:
                     self.state.phase, self.state.result = 3, 1
             if command == STATUS:
                 s = self.state
-                return b'EBT1\x02' + struct.pack('<BBBBiH', s.ready, s.device, s.phase, s.result, s.value, s.sequence)
+                return b'EBT1\x03' + struct.pack('<BBBBiH', s.ready, s.device, s.phase, s.result, s.value, s.sequence)
             if command in (RUN, JOG):
                 device, value, duration = (struct.unpack('<Bi', payload) + (180,)) if command == JOG else struct.unpack('<BiH', payload)
                 try:
@@ -138,7 +139,7 @@ class Simulator:
                 self.jog = command == JOG
                 if device in self.values:
                     self.values[device] = value
-                self.feed, self.until = now, now + duration / 1000
+                self.feed, self.until = now, now + duration / 1000 if duration else float('inf')
                 return b'\x01'
             if command == HEARTBEAT:
                 self.feed = now
@@ -146,8 +147,18 @@ class Simulator:
             if command == STOP:
                 self.state.phase, self.state.result = 4, 7
                 return b'\x01'
+            if command == OUTPUTS:
+                if len(payload) != 6 or any(not 1 <= p <= 20 for p in payload) or len(set(payload)) != 6:
+                    return b'\x00'
+                if self.state.phase in (1,2):
+                    return b'\x02'
+                self.outputs = list(payload)
+                return b'\x01'
+            if command == PROBE:
+                known = payload[1] in ((0x21,0x22,0x23) if payload[0] == 1 else (13,106))
+                return bytes([1 if known else 4, 0 if known else 1])
             if command == READ:
-                return struct.pack('<Bii', 1, self.values.get(payload[0], 0), 0)
+                return struct.pack('<Bii', 1, self.values.get(payload[0], 0), self.outputs[payload[0]-4] if 4 <= payload[0] <= 9 else 0)
             raise RuntimeError('unknown simulated command')
 
 
@@ -393,6 +404,7 @@ class KeyboardPanel:
                 value = sign * self.amount[device]
         validate(command_device, value, 0.18)
         self.console.checked(JOG, struct.pack('<Bi', command_device, value))
+        self.last_request = (command_device, value)
         if device in (11, 12):
             self.servo_goal[device] = value
             self.servo_last_key[device] = 'S/−' if negative else 'W/+'
@@ -512,6 +524,8 @@ def main():
     parser.add_argument('--baudrate', type=int, default=921600)
     parser.add_argument('--timeout', type=float, default=0.3)
     parser.add_argument('--list', action='store_true', help='показать USB-UART порты')
+    parser.add_argument('--keyboard', action='store_true', help='прежний экран клавиш вместо меню')
+    parser.add_argument('--settings', help='путь к JSON-настройкам меню')
     parser.add_argument('--line', action='store_true', help='старый построчный режим select/run, вместо клавиш')
     parser.add_argument('--simulate', action='store_true', help='демонстрация меню без платы и движения')
     args = parser.parse_args()
@@ -560,7 +574,14 @@ def main():
         else:
             if not sys.stdin.isatty():
                 raise RuntimeError('для клавиш нужен терминал: ssh -t; для команд из файла используйте --line')
-            curses.wrapper(KeyboardPanel(console).run)
+            if args.keyboard:
+                panel = KeyboardPanel(console)
+            else:
+                from bench_menu import MenuPanel
+                from pathlib import Path
+                settings = Path(args.settings) if args.settings else Path(__file__).resolve().parents[1] / ('bench_settings.simulated.json' if args.simulate else 'bench_settings.json')
+                panel = MenuPanel(console, settings)
+            curses.wrapper(panel.run)
     finally:
         try:
             console.close()
@@ -570,6 +591,7 @@ def main():
 
 
 if __name__ == '__main__':
+    sys.modules.setdefault('bench_console', sys.modules[__name__])
     try:
         main()
     except (OSError, RuntimeError, KeyboardInterrupt) as error:

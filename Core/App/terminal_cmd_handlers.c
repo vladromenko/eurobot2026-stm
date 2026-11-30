@@ -436,7 +436,7 @@ static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms
 
 static void GripperVertical(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0] - height, mm from the power-on position (Stepper 4)  */
+  /*  data[0] - height, mm from the power-on position (Stepper 1)  */
   if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
     gripper_height = data[0];
   RunGripperCmd(BOARD_GRIPPER_VERTICAL, (data_length >= 1) ? GRIPPER_CMD_VERTICAL : GRIPPER_CMD_NONE, 5000);
@@ -476,7 +476,7 @@ static void BenchStatusCmd(uint8_t* data, uint8_t length)
   struct terminal_response_s response;
   response.cmd = BOARD_BENCH_STATUS;
   memcpy(response.data, "EBT1", 4);
-  response.data[4] = 2;
+  response.data[4] = 3;
   response.data[5] = state.ready;
   response.data[6] = state.device;
   response.data[7] = state.phase;
@@ -503,6 +503,21 @@ static void BenchJogCmd(uint8_t* data, uint8_t length)
   if (length != 5) { BenchReply(BOARD_BENCH_JOG, BENCH_INVALID); return; }
   ByteTo_Word32(data + 1, &value);
   BenchReply(BOARD_BENCH_JOG, BenchJog(data[0], value));
+}
+
+static void BenchProbeCmd(uint8_t* data, uint8_t length)
+{
+  if (length != 2) { BenchReply(BOARD_BENCH_PROBE, BENCH_INVALID); return; }
+  struct terminal_response_s response;
+  response.cmd = BOARD_BENCH_PROBE;
+  response.data[0] = BenchProbe(data[0], data[1], &response.data[1]);
+  response.data_length = 2;
+  Terminal.SendResponse(&response);
+}
+
+static void BenchOutputsCmd(uint8_t* data, uint8_t length)
+{
+  BenchReply(BOARD_BENCH_OUTPUTS, length == 6 ? BenchSetOutputs(data) : BENCH_INVALID);
 }
 
 static void BenchHeartbeatCmd(uint8_t* data, uint8_t length)
@@ -538,6 +553,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_BENCH_STATUS] = BenchStatusCmd,
                                                                                               [BOARD_BENCH_RUN] = BenchRunCmd,
                                                                                               [BOARD_BENCH_JOG] = BenchJogCmd,
+                                                                                              [BOARD_BENCH_PROBE] = BenchProbeCmd,
+                                                                                              [BOARD_BENCH_OUTPUTS] = BenchOutputsCmd,
                                                                                               [BOARD_BENCH_HEARTBEAT] = BenchHeartbeatCmd,
                                                                                               [BOARD_BENCH_STOP] = BenchStopCmd,
                                                                                               [BOARD_BENCH_READ] = BenchReadCmd,

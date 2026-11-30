@@ -28,7 +28,7 @@ struct os_task_base_s {void(*CreateTask)(UBaseType_t);TaskHandle_t(*GetTaskHandl
 #define taskENTER_CRITICAL() ((void)0)
 #define taskEXIT_CRITICAL() ((void)0)
 static TickType_t ticks;
-static uint8_t boot_probe, delay_count, stall, bus_error, cancel_on_ping;
+static uint8_t boot_probe, delay_count, stall, bus_error, ping_error, cancel_on_ping;
 static uint32_t enabled_device, enable_calls, stop_calls, reads, goal_writes, base_mode;
 static int32_t positions[4], motor_speed[3], angles[2];
 static int lock_owner=-1;
@@ -51,7 +51,7 @@ uint32_t SPI_GPO_REG;
 static void activate(uint32_t device){if(base_mode && device<=3)device=base_mode;assert(enabled_device==0 || enabled_device==base_mode);enabled_device=device;enable_calls++;}
 static void StopAllActuators(void){SPI_GPO_REG=0;enabled_device=0;stop_calls++;}
 static int maxon_index(uint8_t id){return id==0x22?0:id==0x21?1:2;}
-static uint8_t ping(USART_TypeDef* u,uint8_t id){(void)id;assert(u==USART3||u==USART6);reads++;if(cancel_on_ping)BenchStop();return bus_error;}
+static uint8_t ping(USART_TypeDef* u,uint8_t id){(void)id;assert(u==USART3||u==USART6);reads++;if(cancel_on_ping)BenchStop();return bus_error|ping_error;}
 static void maxon_enable(USART_TypeDef* u,uint8_t id){assert(u==USART6);activate(1+maxon_index(id));}
 static void set_tpm(USART_TypeDef* u,uint8_t id,int32_t v){assert(u==USART6);motor_speed[maxon_index(id)]=v;}
 static void MaxonsEnable(void){for(int i=0;i<3;i++)maxon_enable(USART6,devices[i].id);}
@@ -65,19 +65,19 @@ static uint8_t get_tpm(USART_TypeDef* u,uint8_t id,int32_t* v){assert(u==USART6)
 static uint8_t get_ticks(USART_TypeDef* u,uint8_t id,int32_t* v){(void)id;assert(u==USART6);*v=123;reads++;return bus_error;}
 static void set_pin(uint32_t pin){
  const uint32_t pins[]={SPI_POWER_OUTPUT_1,SPI_POWER_OUTPUT_3,SPI_POWER_OUTPUT_5,SPI_POWER_OUTPUT_2,SPI_POWER_OUTPUT_4,SPI_POWER_OUTPUT_6};
- unsigned i;for(i=0;i<6;i++)if(pins[i]==pin)break;assert(i<6);SPI_GPO_REG|=pin;activate(4+i);
+ unsigned i;for(i=0;i<6;i++)if(pins[i]==pin)break;if(pin==SPI_POWER_OUTPUT_9)i=2;assert(i<6);SPI_GPO_REG|=pin;activate(4+i);
 }
 static uint32_t pulse[2];
 static void set_pulse(enum pwm_output_e out,uint32_t v){assert(out==PWM_OUTPUT_5||out==PWM_OUTPUT_6);pulse[out-PWM_OUTPUT_5]=v;}
 static void pwm_enable(enum pwm_output_e out){assert(pulse[out-PWM_OUTPUT_5]>=500);activate(11+out-PWM_OUTPUT_5);}
 static uint8_t lock(enum l6474h_motor_s m){if(lock_owner>=0)return 0;lock_owner=m;return 1;}
 static void unlock(enum l6474h_motor_s m){assert(lock_owner==(int)m);lock_owner=-1;}
-static void motor_init(enum l6474h_motor_s m){assert(m==STEPPER_MOTOR_3||m==STEPPER_MOTOR_4);}
+static void motor_init(enum l6474h_motor_s m){assert(m==STEPPER_MOTOR_1||m==STEPPER_MOTOR_2);}
 static int32_t position(enum l6474h_motor_s m){return positions[m];}
-static void stepper_enable(enum l6474h_motor_s m){activate(m==STEPPER_MOTOR_4?13:14);}
+static void stepper_enable(enum l6474h_motor_s m){activate(m==STEPPER_MOTOR_1?13:14);}
 static void move(enum l6474h_motor_s m,int32_t target,uint32_t edge,uint32_t work,uint32_t ramp){assert(edge==32 && (work==8||work==10) && ramp==300);if(!stall)positions[m]=target;}
 static uint32_t motor_status(enum l6474h_motor_s m){(void)m;return 0;}
-static void current(enum l6474h_motor_s m,float value){assert(m==STEPPER_MOTOR_4&&(value==320||value==1100));}
+static void current(enum l6474h_motor_s m,float value){assert(m==STEPPER_MOTOR_1&&(value==320||value==1100));}
 static void dx_speed(USART_TypeDef* u,uint8_t id,int16_t speed){assert(u==USART3 && (id==13||id==106)&&speed==150);goal_writes=0;}
 static void dx_goal(USART_TypeDef* u,uint8_t id,uint16_t goal){assert(u==USART3);if(!stall)angles[id==13?0:1]=goal;goal_writes++;}
 static void dx_enable(USART_TypeDef* u,uint8_t id){assert(u==USART3 && goal_writes==1);activate(id==13?15:16);}
@@ -134,7 +134,7 @@ int main(void){
  assert(state.result==BENCH_BUS_ERROR && enable_calls==before);bus_error=0;
  cancel_on_ping=1;before=enable_calls;assert(BenchSubmit(1,1000,500)==BENCH_OK);Update();Update();
  assert(enable_calls==before && state.result==BENCH_CANCELLED);cancel_on_ping=0;
- positions[STEPPER_MOTOR_3]=INT32_MAX;before=enable_calls;
+ positions[STEPPER_MOTOR_2]=INT32_MAX;before=enable_calls;
  assert(BenchSubmit(14,1,500)==BENCH_OK);Update();assert(state.result==BENCH_INVALID && enable_calls==before);
  base_mode=17;
  assert(BenchJog(17,50)==BENCH_OK);Update();assert(enabled_device==17 && base_speed.dx>0 && base_speed.dy==0);
@@ -144,12 +144,24 @@ int main(void){
  assert(BenchJog(17,50)==BENCH_OK);Update();base_mode=18;assert(BenchJog(18,-50)==BENCH_OK);Update();
  assert(enabled_device==18 && base_speed.dy<0 && base_speed.dx==0);
  BenchStop();Update();base_mode=0;
- positions[STEPPER_MOTOR_3]=0;
- assert(BenchJog(14,80)==BENCH_OK);Update();assert(positions[STEPPER_MOTOR_3]==80);
- assert(BenchJog(14,80)==BENCH_OK);Update();assert(positions[STEPPER_MOTOR_3]==160);
+ positions[STEPPER_MOTOR_2]=0;
+ assert(BenchJog(14,80)==BENCH_OK);Update();assert(positions[STEPPER_MOTOR_2]==80);
+ assert(BenchJog(14,80)==BENCH_OK);Update();assert(positions[STEPPER_MOTOR_2]==160);
  BenchStop();Update();assert(lock_owner==-1);
  assert(BenchSubmit(4,1,500)==BENCH_OK);assert(BenchJog(17,50)==BENCH_BUSY);BenchStop();Update();
  puts("PASS: jog expires 180 ms after last key even with heartbeat, no restart on speed repeats, base direction, incremental stepper jog");
+ const uint8_t remap[]={1,3,9,2,4,6}, defaults[]={1,3,5,2,4,6}, duplicates[]={1,1,5,2,4,6};
+ before=enable_calls;assert(BenchSetOutputs(duplicates)==BENCH_INVALID);
+ assert(BenchSetOutputs(remap)==BENCH_OK && enable_calls==before);
+ assert(BenchSubmit(6,1,0)==BENCH_OK);Update();assert(SPI_GPO_REG==SPI_POWER_OUTPUT_9);
+ assert(BenchSetOutputs(defaults)==BENCH_BUSY);ticks+=500;BenchHeartbeat();Update();assert(enabled_device==6);
+ ticks+=1001;Update();assert(state.result==BENCH_LINK_LOST && enabled_device==0);
+ assert(BenchSetOutputs(defaults)==BENCH_OK);
+ ping_error=1;assert(BenchSubmit(1,1000,500)==BENCH_OK);Update();assert(enabled_device==1);
+ BenchStop();Update();ping_error=0;
+ uint8_t error;assert(BenchProbe(0,33,&error)==BENCH_INVALID);
+ assert(BenchProbe(1,33,&error)==BENCH_OK && error==0);
+ puts("PASS: idle-only atomic PO remap, duplicate rejection, continuous ON/OFF lease, register READ fallback for Maxon without PING");
  int32_t value,extra;before=enable_calls;
  for(uint8_t d=1;d<=19;d++)assert(BenchRead(d,&value,&extra)==BENCH_OK);
  assert(enable_calls==before);

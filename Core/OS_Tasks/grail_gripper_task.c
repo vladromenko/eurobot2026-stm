@@ -3,7 +3,7 @@
   ******************************************************************************
   * @file         grail_gripper_task.c
   * @brief        Grail pick (PWM5) and shelf (PWM6) servo grippers,
-  *               grail lift on Stepper 3.
+  *               grail lift on Stepper 2.
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -46,7 +46,7 @@ volatile uint8_t grail_lift_homed = 0;   // 1 - the zero is at the bottom switch
 #define GRAIL_SHELF_CLOSED_ANGLE    0
 #define GRAIL_SHELF_OPEN_ANGLE      180
 
-/* Stepper 3 runs at 1/16 microstep and 1100 mA both ways (StepperMotor_3_Init): in full step its motor
+/* Stepper 2 runs at 1/16 microstep and 1100 mA both ways (StepperMotor_2_Init): in full step its motor
    stalls and whines after the first turn. 25 full steps per mm, NOT CALIBRATED for the grail lift */
 #define GRAIL_MM_TO_STEPS           (25 * 16)
 #define GRAIL_STEPPER_EDGE_DIV      32
@@ -87,7 +87,7 @@ static uint8_t BottomSwitchPressed(void)
    Once calibrated (grail_lift_homed), the lift never goes below the zero. */
 static void SetBottomZero(void)
 {
-    Stepper.SetZeroPosisition(STEPPER_MOTOR_3);
+    Stepper.SetZeroPosisition(STEPPER_MOTOR_2);
     grail_lift_homed = 1;
 }
 
@@ -99,7 +99,7 @@ static void SetBottomZero(void)
 static uint8_t MoveLift(uint8_t direction, uint8_t step_mm)
 {
     int32_t step = (int32_t)step_mm * GRAIL_MM_TO_STEPS;
-    int32_t target_position = Stepper.GetPresentPosisition(STEPPER_MOTOR_3) + ((direction == GRAIL_LIFT_UP) ? step : -step);
+    int32_t target_position = Stepper.GetPresentPosisition(STEPPER_MOTOR_2) + ((direction == GRAIL_LIFT_UP) ? step : -step);
     TickType_t start_time;
     uint8_t reached;
 
@@ -113,32 +113,32 @@ static uint8_t MoveLift(uint8_t direction, uint8_t step_mm)
         target_position = 0;
     }
 #endif
-    if (target_position == Stepper.GetPresentPosisition(STEPPER_MOTOR_3)) {
+    if (target_position == Stepper.GetPresentPosisition(STEPPER_MOTOR_2)) {
         return 1;
     }
 
     // Every L6474 reset latches UVLO: without GetStatus the ENABLE command is ignored
-    L6474H.GetStatus(STEPPER_MOTOR_3);
-    Stepper.Enable(STEPPER_MOTOR_3);
+    L6474H.GetStatus(STEPPER_MOTOR_2);
+    Stepper.Enable(STEPPER_MOTOR_2);
     vTaskDelay(10);
-    Stepper.StepToPosisition(STEPPER_MOTOR_3, target_position, GRAIL_STEPPER_EDGE_DIV,
+    Stepper.StepToPosisition(STEPPER_MOTOR_2, target_position, GRAIL_STEPPER_EDGE_DIV,
                              GRAIL_STEPPER_WORKING_DIV, GRAIL_STEPPER_RAMP_MS);
 
     start_time = xTaskGetTickCount();
-    while (Stepper.GetPresentPosisition(STEPPER_MOTOR_3) != target_position &&
+    while (Stepper.GetPresentPosisition(STEPPER_MOTOR_2) != target_position &&
            xTaskGetTickCount() - start_time < pdMS_TO_TICKS(GRAIL_LIFT_TIMEOUT_MS)) {
         vTaskDelay(1);
     }
-    reached = (Stepper.GetPresentPosisition(STEPPER_MOTOR_3) == target_position);
+    reached = (Stepper.GetPresentPosisition(STEPPER_MOTOR_2) == target_position);
 
-    Stepper.StopMotor(STEPPER_MOTOR_3);
+    Stepper.StopMotor(STEPPER_MOTOR_2);
 #if 0 /* No limit-switch zero correction. */
     if (moving_down && BottomSwitchPressed()) {
         SetBottomZero();
         reached = 1;
     }
 #endif
-    Stepper.Disable(STEPPER_MOTOR_3);
+    Stepper.Disable(STEPPER_MOTOR_2);
     return reached;
 }
 
@@ -151,20 +151,20 @@ static uint8_t HomeLift(void)
     TickType_t start_time;
 
     if (!BottomSwitchPressed()) {
-        L6474H.GetStatus(STEPPER_MOTOR_3);
-        Stepper.Enable(STEPPER_MOTOR_3);
+        L6474H.GetStatus(STEPPER_MOTOR_2);
+        Stepper.Enable(STEPPER_MOTOR_2);
         vTaskDelay(10);
-        Stepper.StepToPosisition(STEPPER_MOTOR_3, target_position, GRAIL_STEPPER_EDGE_DIV,
+        Stepper.StepToPosisition(STEPPER_MOTOR_2, target_position, GRAIL_STEPPER_EDGE_DIV,
                                  GRAIL_STEPPER_WORKING_DIV, GRAIL_STEPPER_RAMP_MS);
 
         start_time = xTaskGetTickCount();
         while (!BottomSwitchPressed() &&
-               Stepper.GetPresentPosisition(STEPPER_MOTOR_3) != target_position &&
+               Stepper.GetPresentPosisition(STEPPER_MOTOR_2) != target_position &&
                xTaskGetTickCount() - start_time < pdMS_TO_TICKS(GRAIL_HOMING_TIMEOUT_MS)) {
             vTaskDelay(1);
         }
-        Stepper.StopMotor(STEPPER_MOTOR_3);
-        Stepper.Disable(STEPPER_MOTOR_3);
+        Stepper.StopMotor(STEPPER_MOTOR_2);
+        Stepper.Disable(STEPPER_MOTOR_2);
     }
     if (BottomSwitchPressed()) {
         SetBottomZero();
@@ -180,18 +180,18 @@ static void Task(void *arg)
     uint8_t shelf_angle = GRAIL_SERVO_START_ANGLE;
 
     vTaskDelay(50);
-    Stepper.Init(STEPPER_MOTOR_3);
-    L6474H.GetStatus(STEPPER_MOTOR_3);
-    Stepper.SetZeroPosisition(STEPPER_MOTOR_3);
-    Stepper.Disable(STEPPER_MOTOR_3);
+    Stepper.Init(STEPPER_MOTOR_2);
+    L6474H.GetStatus(STEPPER_MOTOR_2);
+    Stepper.SetZeroPosisition(STEPPER_MOTOR_2);
+    Stepper.Disable(STEPPER_MOTOR_2);
 
 #if 0 /* Do not wait for a homing move. */
-    // Stepper 4 does not move at startup, the lock only keeps the rule
-    while (!Stepper.TryLock(STEPPER_MOTOR_3)) {
+    // Stepper 1 does not move at startup, the lock only keeps the rule
+    while (!Stepper.TryLock(STEPPER_MOTOR_2)) {
         vTaskDelay(10);
     }
     HomeLift();
-    Stepper.Unlock(STEPPER_MOTOR_3);
+    Stepper.Unlock(STEPPER_MOTOR_2);
 #endif
     grail_lift_ready = 1;
 
@@ -208,11 +208,11 @@ static void Task(void *arg)
 #endif
 
         if (grail_lift_cmd) {
-            // Busy while the gripper vertical (Stepper 4) is moving
+            // Busy while the gripper vertical (Stepper 1) is moving
             grail_lift_status = 0;
-            if (Stepper.TryLock(STEPPER_MOTOR_3)) {
+            if (Stepper.TryLock(STEPPER_MOTOR_2)) {
                 grail_lift_status = MoveLift(grail_lift_cmd, grail_lift_step);
-                Stepper.Unlock(STEPPER_MOTOR_3);
+                Stepper.Unlock(STEPPER_MOTOR_2);
             }
             grail_lift_cmd = 0;
         }

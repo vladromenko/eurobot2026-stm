@@ -80,7 +80,7 @@ class ConsoleTests(unittest.TestCase):
 
     def test_invalid_commands_do_not_emit_run(self):
         self.console.execute('select cup_pick')
-        for line in ('run 499', 'run 2501', 'run 1500 nan', 'run 1500 inf', 'run 1500 11'):
+        for line in ('run 499', 'run 2501', 'run 1500 nan', 'run 1500 inf', 'run 1500 61'):
             with self.assertRaises(ValueError):
                 self.console.execute(line)
         self.assertNotIn(app.RUN, [cmd for cmd, _ in self.sim.sent])
