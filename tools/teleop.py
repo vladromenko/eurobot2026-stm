@@ -68,6 +68,20 @@ HELP = [
 ]
 
 
+I2C_ERRORS = {-1: 'неверные параметры', -2: 'таймаут, шина занята или SCL прижата',
+              -3: 'NACK, по адресу никто не отвечает', -4: 'ошибка шины', -5: 'потерян арбитраж',
+              -6: 'переполнение'}
+
+
+def imu_diag(data):
+    """Error code and address from the 31-byte GET_IMU answer; older firmware sends 29 bytes."""
+    if len(data) < 31:
+        return ''
+    error = struct.unpack('<b', data[29:30])[0]
+    text = f': I2C {error} ({I2C_ERRORS.get(error, "?")})' if error else ''
+    return text + (f', адрес 0x{data[30]:02X}' if data[30] else ', ни 0x69, ни 0x68 не ответили')
+
+
 def frame(command, payload=b''):
     body = bytes([len(payload) + 2, command]) + payload
     return b'\xff\xff' + body + bytes([(~sum(body)) & 0xff])
@@ -152,11 +166,11 @@ class Robot:
 
     def get_imu(self):
         data = self.request(BOARD_GET_IMU)
-        if len(data) != 29:
-            raise RuntimeError(f'длина данных IMU {len(data)} вместо 29')
+        if len(data) not in (29, 31):
+            raise RuntimeError(f'длина данных IMU {len(data)} вместо 31')
         if not data[0]:
-            raise RuntimeError('датчик не отвечает')
-        ax, ay, az, gx, gy, gz, temp = struct.unpack('<7f', data[1:])
+            raise RuntimeError('датчик не отвечает' + imu_diag(data))
+        ax, ay, az, gx, gy, gz, temp = struct.unpack('<7f', data[1:29])
         return (f'a=({ax:+.2f} {ay:+.2f} {az:+.2f}) g  '
                 f'w=({gx:+.1f} {gy:+.1f} {gz:+.1f}) °/с  {temp:.1f} °C')
 

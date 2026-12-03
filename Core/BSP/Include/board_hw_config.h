@@ -34,6 +34,8 @@ void HW_ClockConfig(void);
 void SPI1_Board_HW_Init(void);
 
 void I2C1_Init(void);
+/* Frees SDA held low by a slave and resets I2C1 */
+void I2C1_BusRecover(void);
 void I2C2_Init(void);
 
 void USART1_TerminalInit(void);

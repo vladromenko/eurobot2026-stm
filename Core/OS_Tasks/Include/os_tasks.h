@@ -52,6 +52,8 @@ extern const struct os_task_base_s ImuTask;
 /* Last MPU-6050 sample (imu_task.c), returns 1 if the sensor answers */
 struct mpu6050_data_s;
 uint8_t IMU_GetData(struct mpu6050_data_s* data);
+/* Last I2C_MASTER_ERROR_* code and the address that answered (0 if none) */
+void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 
 /* grail_lift_cmd values */
 #define GRAIL_LIFT_UP               1

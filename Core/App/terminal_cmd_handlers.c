@@ -425,12 +425,15 @@ static void SlideGripper(uint8_t* data, uint8_t data_length)
 static void GetImu(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  Response: [status, ax, ay, az, gx, gy, gz, temp] - status 1 if the sensor answers,
-   *  then float32 little-endian: acceleration g, angular rate deg/s, temperature deg C.
+   *  Response: [status, ax, ay, az, gx, gy, gz, temp, error, addr] - status 1 if the sensor answers,
+   *  then float32 little-endian: acceleration g, angular rate deg/s, temperature deg C,
+   *  then int8 last I2C_MASTER_ERROR_* code and the 7-bit address that answered (0 if none).
    */
   struct terminal_response_s terminal_response;
   struct mpu6050_data_s imu;
   float values[7];
+  int8_t last_error;
+  uint8_t addr;
 
   (void)data;
   (void)data_length;
@@ -445,9 +448,12 @@ static void GetImu(uint8_t* data, uint8_t data_length)
   values[6] = imu.temp_c;
   for(uint8_t i = 0; i < 7; i++)
     Word32_ToByte(&values[i], terminal_response.data + 1 + 4*i);
+  IMU_GetDiag(&last_error, &addr);
+  terminal_response.data[29] = (uint8_t)last_error;
+  terminal_response.data[30] = addr;
 
   terminal_response.cmd = BOARD_GET_IMU;
-  terminal_response.data_length = 1 + 4*7;
+  terminal_response.data_length = 1 + 4*7 + 2;
   Terminal.SendResponse(&terminal_response);
 }
 

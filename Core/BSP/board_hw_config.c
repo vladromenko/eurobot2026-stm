@@ -33,6 +33,7 @@
 #include "stm32f4xx_ll_spi.h"
 #include "stm32f4xx_ll_i2c.h"
 #include "stm32f4xx_ll_system.h"
+#include "board_gpio_defines.h"
 
 
 #define STEPPERS_CLOCK_FREQUENCY_HZ			(19200)
@@ -132,6 +133,46 @@ void I2C1_Init(void)
 	LL_I2C_SetClockSpeedMode(I2C1, LL_I2C_CLOCK_SPEED_FAST_MODE);
 	LL_I2C_ConfigSpeed(I2C1, 42000000U, 400000U, LL_I2C_DUTYCYCLE_2);
 	LL_I2C_Enable(I2C1);
+}
+
+/* About 5 us at 168 MHz: half a period of a 100 kHz bus clock */
+static void I2C_RecoverDelay(void)
+{
+	for (volatile uint32_t n = 0; n < 200U; n++);
+}
+
+void I2C1_BusRecover(void)
+{
+	/* A slave stopped in the middle of a byte keeps SDA low until it gets the rest of
+	   the clocks: toggle SCL by hand up to 9 times, then send STOP and reset the peripheral. */
+	LL_I2C_Disable(I2C1);
+	LL_GPIO_SetOutputPin(GPIOB, I2C1_2_SCL_PB8 | I2C1_3_SDA_PB9);
+	LL_GPIO_SetPinMode(GPIOB, I2C1_2_SCL_PB8, LL_GPIO_MODE_OUTPUT);
+	LL_GPIO_SetPinMode(GPIOB, I2C1_3_SDA_PB9, LL_GPIO_MODE_OUTPUT);
+	I2C_RecoverDelay();
+
+	for (uint8_t i = 0; i < 9U && !LL_GPIO_IsInputPinSet(GPIOB, I2C1_3_SDA_PB9); i++)
+	{
+		LL_GPIO_ResetOutputPin(GPIOB, I2C1_2_SCL_PB8);
+		I2C_RecoverDelay();
+		LL_GPIO_SetOutputPin(GPIOB, I2C1_2_SCL_PB8);
+		I2C_RecoverDelay();
+	}
+
+	/* STOP: SDA goes up while SCL is high */
+	LL_GPIO_ResetOutputPin(GPIOB, I2C1_2_SCL_PB8);
+	I2C_RecoverDelay();
+	LL_GPIO_ResetOutputPin(GPIOB, I2C1_3_SDA_PB9);
+	I2C_RecoverDelay();
+	LL_GPIO_SetOutputPin(GPIOB, I2C1_2_SCL_PB8);
+	I2C_RecoverDelay();
+	LL_GPIO_SetOutputPin(GPIOB, I2C1_3_SDA_PB9);
+	I2C_RecoverDelay();
+
+	LL_GPIO_SetPinMode(GPIOB, I2C1_2_SCL_PB8, LL_GPIO_MODE_ALTERNATE);
+	LL_GPIO_SetPinMode(GPIOB, I2C1_3_SDA_PB9, LL_GPIO_MODE_ALTERNATE);
+	/* Clears the BUSY flag that stays set after the stuck transfer */
+	I2C1_Init();
 }
 
 void I2C2_Init(void)
