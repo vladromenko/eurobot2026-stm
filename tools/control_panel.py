@@ -27,8 +27,8 @@ class State:
 
 
 def decode(data):
-    if len(data) != 17 or data[:5] != b'EBM1\x01':
-        raise RuntimeError('Нужна новая прошивка рабочего пульта EBM1 v1; запуск не отправлен.')
+    if len(data) != 17 or data[:5] != b'EBM1\x02':
+        raise RuntimeError('Нужна новая прошивка рабочего пульта EBM1 v2; запуск не отправлен.')
     state = State(*struct.unpack('<BIIBBB', data[5:]))
     if state.ready not in (0, 1) or state.stopping not in (0, 1) or state.active & ~MASK or state.faults & ~MASK or state.last_device > 20 or state.result not in bench.RESULTS:
         raise RuntimeError('Некорректное состояние рабочего пульта')
@@ -127,7 +127,7 @@ class Simulator:
             s.active = 0
             s.result = 6
         if command == STATUS:
-            return b'EBM1\x01' + struct.pack('<BIIBBB', s.ready, s.active, s.faults, s.last_device, s.result, s.stopping)
+            return b'EBM1\x02' + struct.pack('<BIIBBB', s.ready, s.active, s.faults, s.last_device, s.result, s.stopping)
         if command == bench.HEARTBEAT:
             self.feed = now
             return b'\x01'
@@ -190,6 +190,7 @@ class Simulator:
 
 class ControlPanel:
     GROUPS = {**bench.KeyboardPanel.GROUPS, ord('1'): [17,18,19]}
+    CUP_KEYS = {ord('h'): 11, ord('n'): 12, ord('m'): 14}
     ORDER = [17, 18, 19] + list(range(1,17)) + [20]
     MOTION = {ord('w'):(1,0,0), ord('s'):(-1,0,0), ord('a'):(0,1,0),
               ord('d'):(0,-1,0), ord('q'):(0,0,1), ord('e'):(0,0,-1)}
@@ -328,6 +329,9 @@ class ControlPanel:
             elif key in (curses.KEY_UP,curses.KEY_DOWN):
                 movement = 1 if key == curses.KEY_UP else -1
                 actions.pop(self.selected, None)
+            elif key in self.CUP_KEYS:
+                self.select(self.CUP_KEYS[key])
+                movement = None
             elif key in self.GROUPS:
                 group = self.GROUPS[key]
                 self.select(group[(group.index(self.selected)+1)%len(group)] if self.selected in group else group[0])
@@ -358,8 +362,12 @@ class ControlPanel:
                 else:
                     self.adjust(1 if key == ord('+') else -1)
             elif key in (ord('9'),ord('0')):
-                step = max(10, min(200, self.profiles[17]['step'] + (10 if key == ord('0') else -10)))
-                self.profiles[17]['step'] = self.profiles[18]['step'] = step; self.dirty = True
+                direction = 1 if key == ord('0') else -1
+                step = max(10, min(200, self.profiles[17]['step'] + 10 * direction))
+                self.profiles[17]['step'] = self.profiles[18]['step'] = step
+                turn = self.profiles[19]['step'] + 25 * direction
+                self.profiles[19]['step'] = max(25, min(500, turn))
+                self.dirty = True
             elif key == ord('b'):
                 actions[17] = None; motion = None
             elif key == ord('f'):
@@ -433,15 +441,16 @@ class ControlPanel:
         lines = [f'EUROBOT — РУЧНОЕ УПРАВЛЕНИЕ | {"СИМУЛЯЦИЯ" if self.control.simulated else "ПЛАТА"}',
                  f'Работают / в очереди: {active}',
                  f'Каналы с ошибкой: {faults}',
-                 f'База X/Y: {self.profiles[17]["step"]}/{self.profiles[18]["step"]} мм/с | воздуходуйка: {self.profiles[10]["value"]}% PWM', '',
+                 f'База X/Y: {self.profiles[17]["step"]}/{self.profiles[18]["step"]} мм/с | Q/E: {self.profiles[19]["step"]} мрад/с | воздуходуйка: {self.profiles[10]["value"]}%', '',
                  'ЛЕВАЯ РУКА                     ПРАВАЯ РУКА',
                  'W/A/S/D — ехать, Q/E — поворот   U / O — воздуходуйка вкл / выкл',
-                 '9 / 0 — скорость базы − / +     [ / ] — мощность воздуходуйки − / +',
+                 '9 / 0 — езда и поворот − / +    [ / ] — мощность воздуходуйки − / +',
                  'B — остановить только колёса    J / L — magazine: позиция 1 / 2',
                  'SPACE — ОСТАНОВИТЬ ВСЁ          I / K — насосы 1–3 вкл / выкл',
                  'X / Esc — STOP и выход          P / ; — клапаны 1–3 вкл / выкл', '',
                  f'magazine J={self.profiles[20]["close"]}°; L={self.profiles[20]["open"]}° (None = не настроено)',
                  'Shift+J / Shift+L — сохранить измеренный угол magazine, без движения', '',
+                 'H — захват кубка | N — полка | M — лифт кубка | ↑/↓ — подстройка',
                  '1 база | 2 Maxon | 3 насосы | 4 клапаны | 5 blower | 6 RC | 7 лифты | 8 DXL',
                  f'Выбрано: {bench.DEVICES[self.selected][0]} — {bench.DEVICES[self.selected][1]}',
                  f'Цель: {c["value"]}; шаг ↑/↓: {c["step"]}; инверсия: {c["invert"]}',
@@ -450,7 +459,7 @@ class ControlPanel:
                  'Езда — по повторам клавиши; heartbeat не удерживает колёса без клавиш.',
                  f'Ввод значения: {self.edit_buffer}' if self.edit_buffer is not None else self.message]
         for row, line in enumerate(lines[:height]):
-            screen.addnstr(row, 0, line, max(1,width-1), curses.A_BOLD if row in (0,16) else curses.A_NORMAL)
+            screen.addnstr(row, 0, line, max(1,width-1), curses.A_BOLD if row in (0,17) else curses.A_NORMAL)
         screen.refresh()
 
     def run(self, screen):

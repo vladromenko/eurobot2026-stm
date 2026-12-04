@@ -42,13 +42,13 @@ const struct pwm_s PWM = {arr,set,frequency,enable,enable};
 main = r'''
 int main(void) {
  uint8_t pick = GRAIL_SERVO_START_ANGLE, shelf = GRAIL_SERVO_START_ANGLE;
- assert(GRAIL_PICK_SERVO_CH == RC_SERVO_5 && GRAIL_SHELF_SERVO_CH == RC_SERVO_6);
+ assert(GRAIL_PICK_SERVO_CH == RC_SERVO_6 && GRAIL_SHELF_SERVO_CH == RC_SERVO_5);
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 2500 && pulse[P6] == 0);
+ assert(pulse[P5] == 0 && pulse[P6] == 2500);
  ToggleServo(GRAIL_SHELF_SERVO_CH,GRAIL_SHELF_CLOSED_ANGLE,GRAIL_SHELF_OPEN_ANGLE,&shelf);
  assert(pulse[P5] == 2500 && pulse[P6] == 2500);
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 500 && pulse[P6] == 2500);
+ assert(pulse[P5] == 2500 && pulse[P6] == 500);
  ToggleServo(GRAIL_SHELF_SERVO_CH,GRAIL_SHELF_CLOSED_ANGLE,GRAIL_SHELF_OPEN_ANGLE,&shelf);
  assert(pulse[P5] == 500 && pulse[P6] == 500 && pulse[P8] == 0);
  puts("PASS: cup toggles PWM5/PWM6 independently, retained 500..2500 us, PWM8 untouched");

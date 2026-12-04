@@ -267,7 +267,7 @@ static void Start(void)
     else if (device <= BENCH_VALVE_3) hw->spi_gpo->SetOutputPin(valve_pins[device - BENCH_VALVE_1]);
     else if (device == BENCH_BLOWER) { Impeller.SetDuty((uint8_t)value); Impeller.TurnOn(); }
     else if (device == BENCH_CUP_PICK || device == BENCH_CUP_SHELF) {
-        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_5 : PWM_OUTPUT_6;
+        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_6 : PWM_OUTPUT_5;
         /* Set pulse before enabling the pin: no stale pulse on first command. */
         hw->pwm->SetOutput_CC(output, (uint32_t)value);
         hw->pwm->Enable(output);
@@ -284,7 +284,7 @@ static void Start(void)
         if (wide_target < INT32_MIN || wide_target > INT32_MAX) { Finish(BENCH_FAULT, BENCH_INVALID); return; }
         target = (int32_t)wide_target;
         Stepper.Enable(moving_motor);
-        Stepper.StepToPosisition(moving_motor, target, 32, device == BENCH_PUMP_LIFT ? 10 : 8, 300);
+        Stepper.StepToPosisition(moving_motor, target, 32, device == BENCH_PUMP_LIFT ? 10 : 6, 300);
     }
     else if (device >= BENCH_BASE_FORWARD && device <= BENCH_BASE_ROTATE) {
         /* The base is one selected mechanism: all three omni wheels are needed. */
@@ -470,9 +470,9 @@ static void ControlOff(uint8_t device, uint8_t result)
     }
     else if (device == BENCH_BLOWER) Impeller.TurnOff();
     else if (device == BENCH_CUP_PICK || device == BENCH_CUP_SHELF) {
-        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_5 : PWM_OUTPUT_6;
+        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_6 : PWM_OUTPUT_5;
         hw->pwm->SetOutput_CC(output, 0);
-        LL_GPIO_ResetOutputPin(GPIOA, device == BENCH_CUP_PICK ? PWM5_PA0 : PWM6_PA1);
+        LL_GPIO_ResetOutputPin(GPIOA, device == BENCH_CUP_PICK ? PWM6_PA1 : PWM5_PA0);
         hw->pwm->Disable(output); servo_pulse[device - BENCH_CUP_PICK] = 0;
     }
     else if (device == BENCH_PUMP_LIFT || device == BENCH_CUP_LIFT) {
@@ -540,7 +540,7 @@ static void ControlStart(uint8_t device)
     }
     else if (device == BENCH_BLOWER) { Impeller.SetDuty((uint8_t)value); Impeller.TurnOn(); }
     else if (device == BENCH_CUP_PICK || device == BENCH_CUP_SHELF) {
-        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_5 : PWM_OUTPUT_6;
+        enum pwm_output_e output = device == BENCH_CUP_PICK ? PWM_OUTPUT_6 : PWM_OUTPUT_5;
         hw->pwm->SetOutput_CC(output, value); hw->pwm->Enable(output);
         servo_pulse[device - BENCH_CUP_PICK] = value;
     }
@@ -556,7 +556,7 @@ static void ControlStart(uint8_t device)
         s->target = next;
         if (ControlCancelled(device)) return;
         Stepper.Enable(motor);
-        Stepper.StepToPosisition(motor, s->target, 32, device == BENCH_PUMP_LIFT ? 10 : 8, 300);
+        Stepper.StepToPosisition(motor, s->target, 32, device == BENCH_PUMP_LIFT ? 10 : 6, 300);
     }
     else if (IsDynamixel(device)) {
         const struct bus_device_s* d = &hw->bus_devices[DynamixelDevice(device)];

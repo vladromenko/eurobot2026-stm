@@ -79,8 +79,8 @@ static void reset_pin(uint32_t pin){
 }
 static uint32_t pulse[2];
 static void set_pulse(enum pwm_output_e out,uint32_t v){assert(out==PWM_OUTPUT_5||out==PWM_OUTPUT_6);pulse[out-PWM_OUTPUT_5]=v;}
-static void pwm_enable(enum pwm_output_e out){assert(pulse[out-PWM_OUTPUT_5]>=500);activate(11+out-PWM_OUTPUT_5);}
-static void pwm_disable(enum pwm_output_e out){deactivate(11+out-PWM_OUTPUT_5);}
+static void pwm_enable(enum pwm_output_e out){assert(pulse[out-PWM_OUTPUT_5]>=500);activate(out==PWM_OUTPUT_6?11:12);}
+static void pwm_disable(enum pwm_output_e out){deactivate(out==PWM_OUTPUT_6?11:12);}
 #define GPIOA 1
 #define PWM5_PA0 1
 #define PWM6_PA1 2
@@ -91,7 +91,7 @@ static void motor_init(enum l6474h_motor_s m){assert(m==STEPPER_MOTOR_1||m==STEP
 static int32_t position(enum l6474h_motor_s m){return positions[m];}
 static void stepper_enable(enum l6474h_motor_s m){activate(m==STEPPER_MOTOR_1?13:14);}
 static void stepper_off(enum l6474h_motor_s m){deactivate(m==STEPPER_MOTOR_1?13:14);}
-static void move(enum l6474h_motor_s m,int32_t target,uint32_t edge,uint32_t work,uint32_t ramp){assert(edge==32 && (work==8||work==10) && ramp==300);if(!stall)positions[m]=target;}
+static void move(enum l6474h_motor_s m,int32_t target,uint32_t edge,uint32_t work,uint32_t ramp){assert(edge==32 && work==(m==STEPPER_MOTOR_1?10:6) && ramp==300);if(!stall)positions[m]=target;}
 static uint32_t motor_status(enum l6474h_motor_s m){(void)m;return 0;}
 static void current(enum l6474h_motor_s m,float value){assert(m==STEPPER_MOTOR_1&&(value==320||value==1100));}
 static int dx_index(uint8_t id){assert(id==13||id==106||id==8);return id==13?0:id==106?1:2;}
@@ -261,7 +261,11 @@ int main(void){
  assert(ControlDrive(50,-50,200)==BENCH_OK);
  before=stop_calls;Update();assert(stop_calls==before);
  uint32_t auxiliary=ControlBit(4)|ControlBit(7)|ControlBit(10)|ControlBit(11)|ControlBit(15)|ControlBit(16)|ControlBit(20);
- assert(physical_mask==(auxiliary|7) && blower_duty==75 && pulse[0]==1700);
+ assert(physical_mask==(auxiliary|7) && blower_duty==75 && pulse[1]==1700);
+ assert(ControlSet(12,1300)==BENCH_OK);Update();
+ assert(pulse[0]==1300 && pulse[1]==1700 && (physical_mask&ControlBit(12)));
+ assert(ControlStop(12)==BENCH_OK);Update();
+ assert(pulse[0]==0 && pulse[1]==1700 && physical_mask==(auxiliary|7));
  assert(base_speed.dx>0 && base_speed.dy<0 && base_speed.dphi>0);
  struct control_state_s manual;ControlGetState(&manual);
  assert(manual.active==(auxiliary|ControlBit(17)) && manual.faults==0);
@@ -336,7 +340,7 @@ int main(void){
  }
  ControlSetCmd(payload,5);assert(reply.cmd==BOARD_CONTROL_SET && reply.data_length==1 && reply.data[0]==BENCH_OK);
  Update();assert(angles[2]==90 && physical_mask==ControlBit(20));
- ControlStatusCmd(payload,0);assert(reply.data_length==17 && memcmp(reply.data,"EBM1\1\1",6)==0);
+ ControlStatusCmd(payload,0);assert(reply.data_length==17 && memcmp(reply.data,"EBM1\2\1",6)==0);
  uint32_t mask;memcpy(&mask,reply.data+6,4);assert(mask==ControlBit(20));
  assert(reply.data[14]==20 && reply.data[15]==BENCH_OK && reply.data[16]==0);
  ControlStopCmd(payload,1);Update();assert(physical_mask==0);

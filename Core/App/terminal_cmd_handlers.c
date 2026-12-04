@@ -476,7 +476,7 @@ static void BenchStatusCmd(uint8_t* data, uint8_t length)
   struct terminal_response_s response;
   response.cmd = BOARD_BENCH_STATUS;
   memcpy(response.data, "EBT1", 4);
-  response.data[4] = 3;
+  response.data[4] = 4;
   response.data[5] = state.ready;
   response.data[6] = state.device;
   response.data[7] = state.phase;
@@ -558,7 +558,7 @@ static void ControlStatusCmd(uint8_t* data, uint8_t length)
   struct terminal_response_s response;
   response.cmd = BOARD_CONTROL_STATUS;
   memcpy(response.data, "EBM1", 4);
-  response.data[4] = 1; response.data[5] = state.ready;
+  response.data[4] = 2; response.data[5] = state.ready;
   Word32_ToByte(&state.active, response.data + 6);
   Word32_ToByte(&state.faults, response.data + 10);
   response.data[14] = state.last_device; response.data[15] = state.result;

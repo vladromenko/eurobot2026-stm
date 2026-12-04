@@ -34,8 +34,8 @@ volatile uint8_t grail_lift_homed = 0;   // 1 - the zero is at the bottom switch
 /* Direct RC servo outputs, disabled at startup, 50 Hz is configured in main.c.
    Pulse endpoints are retained from the previous PCA9685 configuration;
    calibrate them to the actual servos and mechanical travel. */
-#define GRAIL_PICK_SERVO_CH         RC_SERVO_5
-#define GRAIL_SHELF_SERVO_CH        RC_SERVO_6
+#define GRAIL_PICK_SERVO_CH         RC_SERVO_6
+#define GRAIL_SHELF_SERVO_CH        RC_SERVO_5
 #define GRAIL_SERVO_MIN_US          500
 #define GRAIL_SERVO_MAX_US          2500
 #define GRAIL_SERVO_ANGLE_RANGE     180
@@ -50,7 +50,7 @@ volatile uint8_t grail_lift_homed = 0;   // 1 - the zero is at the bottom switch
    stalls and whines after the first turn. 25 full steps per mm, NOT CALIBRATED for the grail lift */
 #define GRAIL_MM_TO_STEPS           (25 * 16)
 #define GRAIL_STEPPER_EDGE_DIV      32
-#define GRAIL_STEPPER_WORKING_DIV   8       // 19200 Hz / 8 = 2400 microsteps/s = 6 mm/s
+#define GRAIL_STEPPER_WORKING_DIV   6       // 19200 Hz / 6 = 3200 microsteps/s = 8 mm/s
 #define GRAIL_STEPPER_RAMP_MS       300
 #define GRAIL_LIFT_TIMEOUT_MS       10000   // ~60 mm, the terminal handler waits a bit longer
 #if 0 /* Cup has no limit switch: startup homing is disabled. */

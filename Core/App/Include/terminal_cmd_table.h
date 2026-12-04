@@ -72,7 +72,7 @@
 #define BOARD_BENCH_PROBE                 0x76 /* bus 1=Maxon USART6/2=DXL USART3, id; status, bus error */
 #define BOARD_BENCH_OUTPUTS               0x77 /* six output numbers: pumps 1..3, valves 1..3; idle only */
 
-/* Independent manual control, EBM1 v1. Existing bench protocol remains available. */
+/* Independent manual control, EBM1 v2. Existing bench protocol remains available. */
 #define BOARD_CONTROL_STATUS             0x78 /* signature/version, ready, active/fault masks, last result, stopping */
 #define BOARD_CONTROL_SET                0x79 /* device u8, value i32; mechanisms hold until STOP/heartbeat loss */
 #define BOARD_CONTROL_JOG                0x7A /* individual Maxon: device u8, TPM i32; real-key lease */

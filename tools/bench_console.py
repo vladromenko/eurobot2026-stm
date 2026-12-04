@@ -27,8 +27,8 @@ DEVICES = {
     8: ('valve2', 'Power Output 4', '1 = включить катушку', 1, 1),
     9: ('valve3', 'Power Output 6', '1 = включить катушку', 1, 1),
     10: ('blower', 'PWM8, 1 кГц', 'заполнение PWM, %', 1, 100),
-    11: ('cup_pick', 'PWM5', 'импульс RC-серво, мкс', 500, 2500),
-    12: ('cup_shelf', 'PWM6', 'импульс RC-серво, мкс', 500, 2500),
+    11: ('cup_pick', 'PWM6', 'импульс RC-серво, мкс', 500, 2500),
+    12: ('cup_shelf', 'PWM5', 'импульс RC-серво, мкс', 500, 2500),
     13: ('pump_lift', 'Stepper Output 1', 'относительные полные шаги; + вверх, − вниз; 25/мм', -40000, 40000),
     14: ('cup_lift', 'Stepper Output 2', 'относительные микрошаги; + вверх, − вниз; ~400/мм', -40000, 40000),
     15: ('cursor', 'USART3, ID 13', 'абсолютный угол, градусы', 0, 300),
@@ -91,8 +91,8 @@ class State:
 
 
 def decode_state(data):
-    if len(data) != 15 or data[:5] != b'EBT1\x03':
-        raise RuntimeError('несовместимая прошивка: нужен демо-релиз с EBT1 v3; команды запуска не отправлены')
+    if len(data) != 15 or data[:5] != b'EBT1\x04':
+        raise RuntimeError('несовместимая прошивка: нужен демо-релиз с EBT1 v4; команды запуска не отправлены')
     state = State(*struct.unpack('<BBBBiH', data[5:]))
     if state.ready not in (0, 1) or (state.device != 0 and state.device not in DEVICES) or state.phase not in range(len(PHASES)) or state.result not in RESULTS:
         raise RuntimeError('несовместимое состояние прошивки')
@@ -128,7 +128,7 @@ class Simulator:
                     self.state.phase, self.state.result = 3, 1
             if command == STATUS:
                 s = self.state
-                return b'EBT1\x03' + struct.pack('<BBBBiH', s.ready, s.device, s.phase, s.result, s.value, s.sequence)
+                return b'EBT1\x04' + struct.pack('<BBBBiH', s.ready, s.device, s.phase, s.result, s.value, s.sequence)
             if command in (RUN, JOG):
                 device, value, duration = (struct.unpack('<Bi', payload) + (180,)) if command == JOG else struct.unpack('<BiH', payload)
                 try:

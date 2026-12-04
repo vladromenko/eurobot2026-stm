@@ -61,13 +61,17 @@ def load(path):
         return profiles
     try:
         document = json.loads(path.read_text())
-        if document.get('schema') != 1 or not isinstance(document.get('devices'),dict):
+        schema = document.get('schema')
+        if schema not in (1, 2) or not isinstance(document.get('devices'),dict):
             raise ValueError('неверная версия настроек')
         for key, values in document['devices'].items():
             device = int(key)
             if device not in profiles or not isinstance(values,dict) or set(values) - set(profiles[device]):
                 raise ValueError('неизвестное устройство или параметр')
             profiles[device].update(values)
+        if schema == 1:
+            # Keep each calibrated pulse and direction with its physical PWM output.
+            profiles[11], profiles[12] = profiles[12], profiles[11]
         validate(profiles)
     except (ValueError,TypeError,KeyError,AttributeError) as error:
         raise RuntimeError(f'Некорректный файл настроек {path}: {error}') from error
@@ -78,7 +82,7 @@ def save(path, profiles):
     validate(profiles)
     path.parent.mkdir(parents=True,exist_ok=True)
     temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(json.dumps({'schema':1,'devices':profiles},ensure_ascii=False,indent=2)+'\n')
+    temporary.write_text(json.dumps({'schema':2,'devices':profiles},ensure_ascii=False,indent=2)+'\n')
     temporary.replace(path)
 
 

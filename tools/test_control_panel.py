@@ -2,6 +2,7 @@
 """SSH operational panel regression tests; never opens a serial port."""
 import curses
 import io
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -193,6 +194,27 @@ class PanelTests(unittest.TestCase):
         self.keys('0w')
         self.assertEqual(self.sim.values[17], 60)
         self.assertEqual(self.panel.profiles[18]['step'], 60)
+        self.keys('q')
+        self.assertEqual(self.sim.values[19], -250)
+        self.keys('0' * 40 + 'q')
+        self.assertEqual(self.sim.values[19], -500)
+        self.keys('9' * 40 + 'q')
+        self.assertEqual(self.sim.values[19], -25)
+
+    def test_cup_shortcuts_select_without_moving_and_keep_calibration_on_output(self):
+        profiles = settings.defaults()
+        profiles[11]['value'] = 1200  # Old PWM5 shelf calibration.
+        profiles[12]['value'] = 1640  # Old PWM6 pick calibration.
+        self.path.write_text(json.dumps({'schema': 1, 'devices': profiles}))
+        self.panel = app.ControlPanel(self.control, self.path)
+        for key, device in [('h', 11), ('n', 12), ('m', 14)]:
+            self.keys(key)
+            self.assertEqual(self.panel.selected, device)
+        self.assertEqual(self.sets(), [])
+        self.keys('h\nn\n')
+        self.assertEqual(self.sets(), [(11,1640),(12,1200)])
+        self.panel.persist()
+        self.assertEqual(settings.load(self.path)[11]['value'], 1640)
 
     def test_buffered_read_and_capture_repeats_are_collapsed(self):
         self.keys('RR')  # Uppercase R is deliberately not a motion key.
@@ -233,7 +255,9 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(sent, [app.STATUS])
 
     def test_bad_status_ack_and_read_are_fatal_transport_errors(self):
-        for response in (b'', b'EBM1\x01', b'EBM1\x01' + struct.pack('<BIIBBB', 1, 1<<30, 0, 0, 1, 0)):
+        for response in (b'', b'EBM1\x02',
+                         b'EBM1\x01' + struct.pack('<BIIBBB', 1, 0, 0, 0, 1, 0),
+                         b'EBM1\x02' + struct.pack('<BIIBBB', 1, 1<<30, 0, 0, 1, 0)):
             with self.assertRaises(RuntimeError):
                 app.decode(response)
         with patch.object(self.sim, 'request', return_value=b''):

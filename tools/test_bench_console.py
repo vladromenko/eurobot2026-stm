@@ -270,9 +270,9 @@ class KeyboardTests(unittest.TestCase):
 
 class ProtocolTests(unittest.TestCase):
     def test_magazine_state_and_simulated_probe(self):
-        packet = b'EBT1\x03' + struct.pack('<BBBBiH', 1, 20, 2, 1, 152, 7)
+        packet = b'EBT1\x04' + struct.pack('<BBBBiH', 1, 20, 2, 1, 152, 7)
         self.assertEqual(app.decode_state(packet).device, 20)
-        invalid = b'EBT1\x03' + struct.pack('<BBBBiH', 1, 21, 2, 1, 152, 7)
+        invalid = b'EBT1\x04' + struct.pack('<BBBBiH', 1, 21, 2, 1, 152, 7)
         with self.assertRaises(RuntimeError):
             app.decode_state(invalid)
         sim = app.Simulator()
