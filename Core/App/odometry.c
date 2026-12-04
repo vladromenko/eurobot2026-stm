@@ -77,7 +77,7 @@ static void SetSpeed(struct speed_s* speed)
 static void GetSpeed(struct speed_s* speed)
 {
   const struct hw_instance_s* hw = GetHwInstance();
-  int32_t tpm[3];
+  int32_t tpm[3] = {0}; /* Failed reads leave their output unchanged. */
 
   hw->maxon->Get_TPM(hw->bus_devices[MAXON_MOTOR_1].usart, hw->bus_devices[MAXON_MOTOR_1].id, tpm);
   hw->maxon->Get_TPM(hw->bus_devices[MAXON_MOTOR_2].usart, hw->bus_devices[MAXON_MOTOR_2].id, tpm+1);

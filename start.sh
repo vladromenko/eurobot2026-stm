@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Keyboard bench console (use --line for select/run commands). Run on the computer physically connected to USART1.
+# SSH keyboard control; --bench opens single-device tests/diagnostics.
+# Run on the computer physically connected to USART1. No browser/server required.
 # SSH example: ./start.sh /dev/ttyUSB0
 # UI only, without hardware: ./start.sh --simulate
 set -euo pipefail

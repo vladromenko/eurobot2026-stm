@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Menu/settings tests without serial ports, device motion or real terminal IO."""
 import copy
+import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import bench_console as app
 import bench_settings as settings
@@ -72,6 +74,25 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.runs(),[])
         self.assertEqual(len([1 for c,_ in self.sim.sent if c==app.PROBE]),6)
         self.assertIn('0x21','\n'.join(self.menu.report))
+    def test_maxon_diagnostics_distinguishes_no_link_and_read_failure(self):
+        self.menu.select(1)
+        request = self.sim.request
+        for probe_ok, read_ok, expected in (
+                (False, False, 'НЕТ СВЯЗИ'),
+                (True, False, 'Контроллер отвечает'),
+                (False, True, 'TPM=123')):
+            def reply(command, payload=b''):
+                if command == app.PROBE:
+                    return bytes([1, 0]) if probe_ok else bytes([4, 1])
+                if command == app.READ:
+                    return struct.pack('<Bii', 1 if read_ok else 4, 123, 456)
+                return request(command, payload)
+            with self.subTest(probe_ok=probe_ok, read_ok=read_ok):
+                with patch.object(self.sim, 'request', side_effect=reply):
+                    self.menu.diagnostics()
+                self.assertIn(expected, '\n'.join(self.menu.report))
+        self.assertEqual(self.runs(), [])
+        self.assertNotIn(app.JOG, [c for c, _ in self.sim.sent])
     def test_invalid_settings_rejected(self):
         for field,value in [('duration',float('nan')),('duration',61),('value',300001),('step',0),('invert',1)]:
             candidate=copy.deepcopy(self.menu.profiles);candidate[1][field]=value
@@ -81,6 +102,104 @@ class MenuTests(unittest.TestCase):
     def test_old_firmware_cannot_accept_new_menu(self):
         old=b'EBT1\x02'+struct.pack('<BBBBiH',1,0,0,0,0,0)
         with self.assertRaises(RuntimeError):app.decode_state(old)
+
+    def test_magazine_starts_unset_and_read_is_passive(self):
+        self.menu.select(20)
+        self.assertIn(20, self.menu.ORDER)
+        self.assertIsNone(self.menu.profiles[20]['value'])
+        self.assertEqual(self.menu.profiles[20]['duration'], 2.0)
+        self.assertIn('не задано', dict(self.menu.actions())['value'])
+        self.menu.start()
+        self.assertIn('целевое положение', self.menu.message)
+        self.menu.read()
+        self.assertIsNone(self.menu.profiles[20]['value'])
+        self.assertEqual(self.runs(), [])
+        self.assertNotIn(app.JOG, [c for c, _ in self.sim.sent])
+        self.menu.change('value', 152)
+        self.menu.start()
+        self.assertEqual(self.runs(), [(20, 152, 2000)])
+
+    def test_magazine_capture_invert_and_reload_do_not_autostart(self):
+        self.menu.select(20)
+        self.menu.capture('open')
+        self.assertEqual(self.menu.profiles[20]['open'], 150)
+        self.assertIsNone(self.menu.profiles[20]['value'])
+        self.assertEqual(self.runs(), [])
+        self.menu.change('invert', True)
+        self.menu.move(ord('w'))
+        self.menu.stop()
+        self.assertEqual([struct.unpack('<Bi', p) for c, p in self.sim.sent if c == app.JOG], [(20, 148)])
+        saved = settings.load(self.path)[20]
+        self.assertEqual(saved['value'], 148)
+        self.assertTrue(saved['invert'])
+        self.menu.start(saved['open'])
+        self.assertEqual(self.runs(), [(20, 150, 2000)])  # Absolute angle is not inverted.
+        self.menu.stop()
+        before = len([c for c, _ in self.sim.sent if c in (app.RUN, app.JOG)])
+        reloaded = MenuPanel(self.console, self.path)
+        self.assertEqual(reloaded.profiles[20]['value'], 150)
+        self.assertEqual(len([c for c, _ in self.sim.sent if c in (app.RUN, app.JOG)]), before)
+
+    def test_magazine_diagnostics_uses_only_id8_on_usart3(self):
+        for expected in (15, 16, 20):
+            self.menu.handle(None, ord('8'))
+            self.assertEqual(self.menu.selected, expected)
+        self.menu.diagnostics()
+        self.assertEqual([p for c, p in self.sim.sent if c == app.PROBE], [bytes([2, 8])])
+        self.assertIn('USART3, ID 8', '\n'.join(self.menu.report))
+        self.assertEqual(self.runs(), [])
+        self.assertNotIn(app.JOG, [c for c, _ in self.sim.sent])
+
+    def test_magazine_settings_bounds_none_and_legacy_load(self):
+        profiles = settings.defaults()
+        settings.validate(profiles)
+        for value in (0, 300, None):
+            settings.updated(profiles, 20, 'value', value)
+        for field in ('value', 'open', 'close'):
+            for value in (-1, 301, True, 1.5, '150'):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        settings.updated(profiles, 20, field, value)
+        with self.assertRaises(ValueError):
+            settings.updated(profiles, 15, 'value', None)
+        profiles.pop(20)
+        self.path.write_text(json.dumps({'schema': 1, 'devices': profiles}))
+        self.assertIsNone(settings.load(self.path)[20]['value'])
+
+    def test_blower_power_shared_by_run_and_jog_and_saved(self):
+        self.menu.select(10)
+        self.menu.page = 'device'
+        self.menu.change('value', 40)
+        rows = dict(self.menu.actions())
+        self.assertEqual(rows['value'], 'Мощность: 40 % PWM')
+        self.assertIn('power_up', rows)
+        self.assertNotIn('step', rows)
+        self.menu.move(ord('w'))
+        self.assertEqual([struct.unpack('<Bi', p) for c, p in self.sim.sent if c == app.JOG], [(10, 40)])
+        self.menu.stop()
+        self.menu.start()
+        self.assertEqual(self.runs(), [(10, 40, 0)])
+        self.menu.handle(None, ord('+'))
+        self.assertFalse(self.console.active)
+        self.assertEqual(self.runs(), [(10, 40, 0)])
+        self.assertEqual(settings.load(self.path)[10]['value'], 45)
+        self.menu.start()
+        self.assertEqual(self.runs()[-1], (10, 45, 0))
+        self.menu.stop()
+        reloaded = MenuPanel(self.console, self.path)
+        self.assertEqual(reloaded.amount[10], 45)
+        self.assertEqual(len(self.runs()), 2)
+
+    def test_blower_power_buttons_and_limits(self):
+        self.menu.select(10)
+        for value, action, expected in ((99, 'power_up', 100), (2, 'power_down', 1)):
+            self.menu.change('value', value)
+            self.menu.action_index = [key for key, _ in self.menu.actions()].index(action)
+            self.menu.activate(None)
+            self.assertEqual(self.menu.profiles[10]['value'], expected)
+            self.assertEqual(self.menu.amount[10], expected)
+        self.assertEqual(self.runs(), [])
+        self.assertNotIn(app.JOG, [c for c, _ in self.sim.sent])
 
 
 if __name__=='__main__':unittest.main()

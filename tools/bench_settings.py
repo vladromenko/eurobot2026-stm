@@ -20,17 +20,22 @@ def defaults():
                             'invert': False, 'open': None, 'close': None}
     for device, output in zip(OUTPUT_DEVICES, DEFAULT_OUTPUTS):
         profiles[device]['output'] = output
+    profiles[20] = {'value': None, 'step': 2, 'duration': 2.0,
+                    'invert': False, 'open': None, 'close': None}
     return profiles
 
 
 def bounds(device):
+    if device == 20:
+        return (0, 300)
     return (-200000,200000) if device <= 3 else (1,1) if device <= 9 else (1,100) if device == 10 else (500,2500) if device <= 12 else (-40000,40000) if device <= 14 else (0,300) if device <= 16 else (-200,200) if device <= 18 else (-500,500)
 
 
 def validate(profiles):
     for device, config in profiles.items():
         low, high = bounds(device)
-        if type(config['value']) is not int or not low <= config['value'] <= high:
+        unset_angle = device == 20 and config['value'] is None
+        if not unset_angle and (type(config['value']) is not int or not low <= config['value'] <= high):
             raise ValueError(f'устройство {device}: значение должно быть {low}..{high}')
         if device in (1,2,3,13,14,17,18,19) and config['value'] == 0:
             raise ValueError('для остановки используйте STOP, значение движения не должно быть 0')
@@ -43,7 +48,7 @@ def validate(profiles):
             raise ValueError('некорректная инверсия')
         for name in ('open','close'):
             value = config[name]
-            if value is not None and (device not in (11,12,15,16) or type(value) is not int or not low <= value <= high):
+            if value is not None and (device not in (11,12,15,16,20) or type(value) is not int or not low <= value <= high):
                 raise ValueError('некорректная сохранённая позиция')
     outputs = [profiles[d]['output'] for d in OUTPUT_DEVICES]
     if any(type(v) is not int or not 1 <= v <= 20 for v in outputs) or len(set(outputs)) != 6:

@@ -9,7 +9,7 @@ import bench_settings as settings
 class MenuPanel(KeyboardPanel):
     def __init__(self, console, path, clock=time.monotonic):
         super().__init__(console, clock)
-        self.ORDER = [17,18,19] + list(range(1,17))
+        self.ORDER = [17,18,19] + list(range(1,17)) + [20]
         self.path = path
         self.profiles = settings.load(path)
         self.page = 'devices'
@@ -22,7 +22,7 @@ class MenuPanel(KeyboardPanel):
 
     def sync(self):
         for device, config in self.profiles.items():
-            self.amount[device] = config['step']
+            self.amount[device] = config['value'] if device == 10 else config['step']
             if device in self.servo_goal:
                 self.servo_goal[device] = config['value']
 
@@ -59,12 +59,15 @@ class MenuPanel(KeyboardPanel):
         self.stop()
         config = self.profiles[self.selected]
         value = config['value'] if value is None else value
+        if value is None:
+            self.message = 'Сначала прочитайте угол и задайте целевое положение или подстройте W/S.'
+            return
         if config['invert'] and self.selected in (1,2,3,13,14,17,18,19):
             value = -value
         validate(self.selected, value, config['duration'])
         self.console.checked(RUN, struct.pack('<BiH', self.selected, value, round(config['duration'] * 1000)))
         self.console.active = True
-        if self.selected in (11,12,15,16):
+        if self.selected in (11,12,15,16,20):
             self.profiles[self.selected]['value'] = value
             if self.selected in self.servo_goal:
                 self.servo_goal[self.selected] = value
@@ -74,6 +77,11 @@ class MenuPanel(KeyboardPanel):
         self.last_heartbeat = self.clock()
         self.message = 'ВКЛ: до STOP' if config['duration'] == 0 else f'Запущено на {config["duration"]:g} с.'
 
+    def adjust_power(self, direction):
+        value = max(1, min(100, self.profiles[10]['value'] + direction * 5))
+        self.change('value', value)
+        self.message = f'Мощность: {value}% PWM; выход выключен. ВКЛЮЧИТЬ или W — пуск.'
+
     def move(self, key):
         if self.console.active and not self.holding:
             self.stop()
@@ -81,13 +89,13 @@ class MenuPanel(KeyboardPanel):
             swap = {ord('w'):ord('s'),ord('s'):ord('w'),ord('a'):ord('d'),ord('d'):ord('a'),ord('q'):ord('e'),ord('e'):ord('q')}
             key = swap.get(key,key)
         super().move(key)
-        if self.holding and self.selected in (11,12,15,16):
+        if self.holding and self.selected in (11,12,15,16,20):
             self.profiles[self.selected]['value'] = self.last_request[1]
             self.dirty = True
 
     def capture(self, field):
         self.stop()
-        if self.selected in (15,16):
+        if self.selected in (15,16,20):
             result, value, _ = struct.unpack('<Bii', self.console.transport.request(READ, bytes([self.selected])))
             if result != 1:
                 raise RuntimeError(RESULTS.get(result,str(result)))
@@ -99,21 +107,27 @@ class MenuPanel(KeyboardPanel):
     def diagnostics(self):
         self.stop()
         self.report = []
-        if self.selected <= 3 or self.selected >= 17:
+        if self.selected <= 3 or self.selected in (17,18,19):
             for number, address in ((1,0x22),(2,0x21),(3,0x23)):
                 reply = self.console.transport.request(PROBE, bytes([1,address]))
                 result, value, ticks = struct.unpack('<Bii', self.console.transport.request(READ, bytes([number])))
-                self.report.append(f'ID 0x{address:02X} ({address} dec): ping={reply.hex()}, read={RESULTS.get(result,result)}')
+                probe_ok = reply == bytes([1, 0])
+                self.report.append(f'maxon{number}, ID 0x{address:02X} ({address} dec): '
+                                   f'опрос={"OK" if probe_ok else "нет ответа"}, read={RESULTS.get(result,result)}')
                 if result == 1:
                     self.report.append(f'  TPM={value}, encoder ticks={ticks}')
+                elif not probe_ok:
+                    self.report.append('  НЕТ СВЯЗИ: проверьте питание, A/B/GND, адрес и 2 Мбит/с.')
+                else:
+                    self.report.append('  Контроллер отвечает, но скорость/энкодер прочитать не удалось.')
             self.report.append('Проверка возможных ID 21/22/23 в ДЕСЯТИЧНОМ виде:')
             for address in (21,22,23):
                 reply = self.console.transport.request(PROBE, bytes([1,address]))
                 self.report.append(f'  ID {address} dec (0x{address:02X}): ответ {reply.hex()}')
             self.report += ['Кабель к 0x21 и далее цепочкой — одна общая RS-485 шина.',
-                            'Если read ошибочный: проверить питание контроллеров, A/B/GND, ID и 2 Мбит/с.']
-        elif self.selected in (15,16):
-            address = 13 if self.selected == 15 else 106
+                            'Успешный опрос подтверждает обмен, но не вращение колеса.']
+        elif self.selected in (15,16,20):
+            address = {15: 13, 16: 106, 20: 8}[self.selected]
             reply = self.console.transport.request(PROBE,bytes([2,address]))
             self.report.append(f'USART3, ID {address}: ответ {reply.hex()}')
         else:
@@ -127,17 +141,22 @@ class MenuPanel(KeyboardPanel):
 
     def actions(self):
         d, c = self.selected, self.profiles[self.selected]
-        units = 'мкс' if d in (11,12) else 'градусы' if d in (15,16) else 'шаги' if d in (13,14) else '% PWM' if d == 10 else 'TPM' if d <= 3 else 'мм/с' if d in (17,18) else 'мрад/с' if d == 19 else '1=вкл'
+        units = 'мкс' if d in (11,12) else 'градусы' if d in (15,16,20) else 'шаги' if d in (13,14) else '% PWM' if d == 10 else 'TPM' if d <= 3 else 'мм/с' if d in (17,18) else 'мрад/с' if d == 19 else '1=вкл'
+        label = 'Мощность' if d == 10 else 'Значение'
+        value = c['value'] if c['value'] is not None else 'не задано'
         rows = [('start','ВКЛЮЧИТЬ / выполнить'),('stop','ВЫКЛЮЧИТЬ / STOP'),
-                ('value',f'Значение: {c["value"]} {units}'),
+                ('value',f'{label}: {value} {units}'),
                 ('duration',f'Время: {c["duration"]:g} с (0 = до STOP)')]
-        if d not in range(4,10):
+        if d == 10:
+            rows += [('power_up','Увеличить мощность на 5% (+)'),
+                     ('power_down','Уменьшить мощность на 5% (−)')]
+        if d not in range(4,11):
             rows.append(('step',f'Параметр W/S: {c["step"]}'))
         if d not in range(4,11):
             rows.append(('invert',f'Направление W/S: {"обратное (−)" if c["invert"] else "прямое (+)"}'))
         if d in settings.OUTPUT_DEVICES:
             rows.append(('output',f'Power Output: {c["output"]}'))
-        if d in (11,12,15,16):
+        if d in (11,12,15,16,20):
             rows += [('open',f'ОТКРЫТЬ: {c["open"] if c["open"] is not None else "не настроено"}'),
                      ('close',f'ЗАКРЫТЬ: {c["close"] if c["close"] is not None else "не настроено"}'),
                      ('set_open','Запомнить текущую позицию как ОТКРЫТО'),
@@ -162,6 +181,7 @@ class MenuPanel(KeyboardPanel):
         action=self.actions()[self.action_index][0]
         if action=='start':self.start()
         elif action=='stop':self.stop()
+        elif action in ('power_up','power_down'):self.adjust_power(1 if action=='power_up' else -1)
         elif action=='invert':self.change('invert',not self.profiles[self.selected]['invert'])
         elif action in ('value','duration','step','output'):self.edit(screen,action)
         elif action in ('open','close'):
@@ -192,6 +212,8 @@ class MenuPanel(KeyboardPanel):
             return
         if key in (curses.KEY_UP,curses.KEY_DOWN):
             self.action_index=(self.action_index+(-1 if key==curses.KEY_UP else 1))%len(self.actions())
+        elif self.selected == 10 and key in (ord('+'),ord('='),ord('-')):
+            self.adjust_power(1 if key != ord('-') else -1)
         elif key in (10,13,curses.KEY_ENTER):self.activate(screen)
         elif self.motion_key(key):self.move(key)
         elif key==ord('r'):self.read()
@@ -224,6 +246,8 @@ class MenuPanel(KeyboardPanel):
                 lines.append(('> ' if i==self.action_index else '  ')+label)
         footer=['↑/↓ выбрать; Enter открыть/изменить; Esc назад; Space STOP; X выход',
                 'На странице устройства W/S — маленькие шаги; 0 секунд — держать до STOP.',self.message]
+        if self.selected == 10 and self.page == 'device':
+            footer[1] = 'Мощность +/− (1–100% PWM); затем ВКЛЮЧИТЬ или удерживать W; S — стоп.'
         available=max(1,height-len(footer)-3)
         offset=max(0,chosen-3-available+1) if chosen>=3 else 0
         visible=lines[:3]+lines[3+offset:3+offset+available]

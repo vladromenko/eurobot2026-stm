@@ -78,6 +78,22 @@ class ConsoleTests(unittest.TestCase):
         self.console.execute('run -10000 0.5')
         self.assertIn((app.RUN, struct.pack('<BiH', 1, -10000, 500)), self.sim.sent)
 
+    def test_magazine_select_read_requires_explicit_target(self):
+        self.console.execute('select magazine')
+        self.assertEqual(self.console.selected, 20)
+        self.console.execute('read')
+        self.assertIn((app.READ, bytes([20])), self.sim.sent)
+        for line in ('run', 'run -1', 'run 301', 'run 150 0.01'):
+            with self.assertRaises(ValueError):
+                self.console.execute(line)
+        self.assertNotIn(app.RUN, [cmd for cmd, _ in self.sim.sent])
+        self.console.execute('run 152 2')
+        self.assertIn((app.RUN, struct.pack('<BiH', 20, 152, 2000)), self.sim.sent)
+        self.assertEqual(self.console.state().device, 20)
+        self.console.stop()
+        self.console.execute('select 8')
+        self.assertEqual(self.console.selected, 8)  # Existing valve2 numbering is unchanged.
+
     def test_invalid_commands_do_not_emit_run(self):
         self.console.execute('select cup_pick')
         for line in ('run 499', 'run 2501', 'run 1500 nan', 'run 1500 inf', 'run 1500 61'):
@@ -201,8 +217,70 @@ class KeyboardTests(unittest.TestCase):
         self.assertFalse(self.panel.running)
         self.assertEqual(len(self.jogs()), 1)
 
+    def test_magazine_group_step_measured_angle_and_release(self):
+        for expected in (15, 16, 20):
+            self.panel.process([ord('8')])
+            self.assertEqual(self.panel.selected, expected)
+        self.assertEqual(self.jogs(), [])
+        self.assertIn(20, self.panel.ORDER)
+        self.panel.process([ord('w')])
+        self.panel.process([ord('s')])
+        self.assertEqual(self.jogs(), [(20, 152), (20, 150)])
+        self.assertEqual((self.sim.values[15], self.sim.values[16]), (80, 148))
+        self.panel.process([ord('+')])
+        self.assertEqual(self.panel.amount[20], 3)
+        self.panel.process([ord('w')])
+        self.assertEqual(self.jogs()[-1], (20, 153))
+        self.now += 0.2
+        self.panel.tick()
+        self.assertFalse(self.panel.holding)
+        self.assertEqual(self.console.state().phase, 4)
+
+    def test_magazine_jog_rejects_bad_read_and_clamps_targets(self):
+        self.panel.select(20)
+        request = self.sim.request
+        for reply in (b'', struct.pack('<Bii', 4, 150, 0),
+                      struct.pack('<Bii', 1, -1, 0), struct.pack('<Bii', 1, 301, 0)):
+            with self.subTest(reply=reply):
+                with patch.object(self.sim, 'request', side_effect=lambda c, p=b'': reply if c == app.READ else request(c, p)):
+                    with self.assertRaises(RuntimeError):
+                        self.panel.move(ord('w'))
+        self.assertEqual(self.jogs(), [])
+        for angle, key, target in ((299, 'w', 300), (1, 's', 0)):
+            self.sim.values[20] = angle
+            self.panel.process([ord(key)])
+            self.assertEqual(self.jogs()[-1], (20, target))
+            self.panel.stop()
+
+    def test_blower_power_adjustment_is_passive_and_bounded(self):
+        self.panel.select(10)
+        self.panel.process([ord('+')])
+        self.assertEqual(self.jogs(), [])
+        self.panel.process([ord('w')])
+        self.assertEqual(self.jogs(), [(10, 15)])
+        self.assertEqual(struct.unpack('<Bii', self.sim.request(app.READ, bytes([10]))), (1, 15, 2))
+        self.panel.process([ord('s')])
+        self.assertFalse(self.panel.holding)
+        for initial, key, expected in ((99, '+', 100), (2, '-', 1)):
+            self.panel.amount[10] = initial
+            self.panel.process([ord(key)])
+            self.assertEqual(self.panel.amount[10], expected)
+        self.assertEqual(len(self.jogs()), 1)
+
 
 class ProtocolTests(unittest.TestCase):
+    def test_magazine_state_and_simulated_probe(self):
+        packet = b'EBT1\x03' + struct.pack('<BBBBiH', 1, 20, 2, 1, 152, 7)
+        self.assertEqual(app.decode_state(packet).device, 20)
+        invalid = b'EBT1\x03' + struct.pack('<BBBBiH', 1, 21, 2, 1, 152, 7)
+        with self.assertRaises(RuntimeError):
+            app.decode_state(invalid)
+        sim = app.Simulator()
+        for address in (8, 13, 106):
+            self.assertEqual(sim.request(app.PROBE, bytes([2, address])), b'\x01\x00')
+        with self.assertRaises(ValueError):
+            app.validate(20, None, 2)
+
     def test_serial_noise_fragmentation_checksum(self):
         serial = SerialStub()
         self.assertEqual(app.Transport(serial).request(app.HEARTBEAT), b'\x01')

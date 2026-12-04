@@ -205,16 +205,20 @@ static uint8_t Calc_CRC(struct packet_s* packet)
     return (uint8_t)crc;
 }
 
-static uint8_t VerifyPacket(struct packet_s* packet, uint8_t packet_length)
+static uint8_t VerifyPacket(struct packet_s* packet, uint32_t packet_length)
 {
-    if((packet->header1 != 0xFF)||(packet->header2 != 0xFF))
-		return 1;
-
-    if(packet_length<6)
+    /* Check DMA length before reading fields or indexing the checksum byte. */
+    if(packet_length < 6 || packet_length > sizeof(struct packet_s))
         return 1;
 
-	if(packet_length != (packet->length + 4))
-		return 1;
+    if((packet->header1 != 0xFF)||(packet->header2 != 0xFF))
+        return 1;
+
+    if(packet->length < 2 || packet->length > MAX_DATA_LENGTH + 2)
+        return 1;
+
+    if(packet_length != (packet->length + 4U))
+        return 1;
 
     uint8_t packet_crc = packet->param_crc[packet->length - 2];
     uint8_t calc_crc = Calc_CRC(packet);
@@ -310,16 +314,22 @@ static void TxCompleteCallback(struct usartx_line_resources_s* line_resources)
 static void RxCompleteCallback(struct usartx_line_resources_s* line_resources, uint32_t data_length)
 {
     struct packet_s* packet = (struct packet_s*)&((struct rx_fifo_element_s*)(line_resources->rx_buffer))->packet;
-    uint8_t packet_length = data_length;
 
-    if(VerifyPacket(packet, packet_length))
+    if(VerifyPacket(packet, data_length))
+        return;
+
+    struct rx_fifo_element_s* rx_fifo_data = (struct rx_fifo_element_s*)(line_resources->rx_buffer);
+    struct tx_fifo_element_s* tx_fifo_data = (struct tx_fifo_element_s*)(line_resources->tx_buffer);
+
+    /* A late reply from another ID must not complete the current unicast request.
+       Keep the timeout/retry active. Protocol 1 does not echo the register address. */
+    if(!tx_fifo_data->responses_number || !rx_fifo_data->responses_downcounter ||
+       (tx_fifo_data->packet.packet_id != BROADCAST_ID &&
+        packet->packet_id != tx_fifo_data->packet.packet_id))
         return;
 
     usartx_control->ResetRxTimeout(line_resources);
     usartx_control->StopRx(line_resources);
-
-    struct rx_fifo_element_s* rx_fifo_data = (struct rx_fifo_element_s*)(line_resources->rx_buffer);
-    struct tx_fifo_element_s* tx_fifo_data = (struct tx_fifo_element_s*)(line_resources->tx_buffer);
 
     rx_fifo_data->responses_downcounter--;
 

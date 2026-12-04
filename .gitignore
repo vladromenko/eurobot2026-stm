@@ -23,3 +23,5 @@ __pycache__/
 # Per-robot calibration from the terminal menu
 /bench_settings*.json
 /bench_settings*.json.tmp
+/control_settings*.json
+/control_settings*.json.tmp

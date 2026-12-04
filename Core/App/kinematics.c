@@ -66,26 +66,11 @@ static void MatrixInit(void)
 	ticks_to_m = (2*PI*WHEEL_RADIUS_m)/GEAR_RATIO/ENCODER_TICKS_PER_TURN;
 	
 
-	float direct_gain[9] = {1,0,0,
-							0,1,0,
-							0,0,DIST_CENTER_TO_WHEEL_m};
-	
-	arm_matrix_instance_f32 direct_gain_matrix;
-	arm_mat_init_f32(&direct_gain_matrix, 3, 3, direct_gain);
-												
-																									
-	arm_mat_mult_f32(&arm_direct_matrix, &direct_gain_matrix, &arm_direct_matrix);
-													
-	
-													
-	float inverse_gain[9] = {1,0,0,
-							0,1,0,
-							0,0,1/DIST_CENTER_TO_WHEEL_m};
-	
-	arm_matrix_instance_f32 inverse_gain_matrix;
-	arm_mat_init_f32(&inverse_gain_matrix, 3, 3, inverse_gain);
-																									
-	arm_mat_mult_f32(&inverse_gain_matrix, &arm_inverse_matrix, &arm_inverse_matrix);
+	/* MatrixInit is called by both OdometryTask and BenchTask. Assign the
+	 * geometry directly: repeated initialization must not multiply it again. */
+	direct_matrix[2] = direct_matrix[5] = direct_matrix[8] = DIST_CENTER_TO_WHEEL_m;
+	inverse_matrix[6] = inverse_matrix[7] = inverse_matrix[8] = 0.3333333f / DIST_CENTER_TO_WHEEL_m;
+
 }
 
 static void SpeedTo_TPM(struct speed_s* speed, int32_t* tpm)

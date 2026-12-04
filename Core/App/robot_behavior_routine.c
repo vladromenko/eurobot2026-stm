@@ -103,7 +103,7 @@ void StopAllActuators(void)
   LL_GPIO_ResetOutputPin(GPIOA, PWM5_PA0 | PWM6_PA1);
   PWM.Disable(PWM_OUTPUT_5);
   PWM.Disable(PWM_OUTPUT_6);
-  for (enum bus_devices_e dev = GRIPPER_TOP; dev <= GRIPPER_PINION; ++dev)
+  for (enum bus_devices_e dev = GRIPPER_TOP; dev <= DXL_MAGAZINE; ++dev)
     hw->dynamixel_ax->TorqueDisable(hw->bus_devices[dev].usart, hw->bus_devices[dev].id);
 }
 

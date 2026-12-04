@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-device Eurobot bench console, suitable for an SSH terminal."""
+"""Eurobot SSH keyboard control; --bench opens single-device tests and diagnostics."""
 import argparse
 import curses
 from dataclasses import dataclass
@@ -17,9 +17,9 @@ RESULTS = {0: 'неверные параметры', 1: 'OK', 2: 'занято',
 PHASES = ['ожидание', 'в очереди', 'работает', 'завершено', 'остановлено', 'ошибка', 'останавливается']
 # ID: command name, connection, value units, valid min/max.
 DEVICES = {
-    1: ('maxon1', 'USART6, ID 0x22', 'скорость TPM (ticks/s), знак = направление', -200000, 200000),
-    2: ('maxon2', 'USART6, ID 0x21', 'скорость TPM (ticks/s), знак = направление', -200000, 200000),
-    3: ('maxon3', 'USART6, ID 0x23', 'скорость TPM (ticks/s), знак = направление', -200000, 200000),
+    1: ('maxon1', 'USART6, ID 0x22', 'скорость TPM, знак = направление', -200000, 200000),
+    2: ('maxon2', 'USART6, ID 0x21', 'скорость TPM, знак = направление', -200000, 200000),
+    3: ('maxon3', 'USART6, ID 0x23', 'скорость TPM, знак = направление', -200000, 200000),
     4: ('pump1', 'Power Output 1', '1 = включить', 1, 1),
     5: ('pump2', 'Power Output 3', '1 = включить', 1, 1),
     6: ('pump3', 'Power Output 5', '1 = включить', 1, 1),
@@ -36,6 +36,7 @@ DEVICES = {
     17: ('base', 'три Maxon / USART6', 'вперёд/назад, мм/с', -200, 200),
     18: ('base_side', 'три Maxon / USART6', 'влево/вправо, мм/с', -200, 200),
     19: ('base_turn', 'три Maxon / USART6', 'поворот, мрад/с', -500, 500),
+    20: ('magazine', 'USART3, ID 8', 'абсолютный угол, градусы', 0, 300),
 }
 
 
@@ -93,14 +94,14 @@ def decode_state(data):
     if len(data) != 15 or data[:5] != b'EBT1\x03':
         raise RuntimeError('несовместимая прошивка: нужен демо-релиз с EBT1 v3; команды запуска не отправлены')
     state = State(*struct.unpack('<BBBBiH', data[5:]))
-    if state.ready not in (0, 1) or state.device not in range(20) or state.phase not in range(len(PHASES)) or state.result not in RESULTS:
+    if state.ready not in (0, 1) or (state.device != 0 and state.device not in DEVICES) or state.phase not in range(len(PHASES)) or state.result not in RESULTS:
         raise RuntimeError('несовместимое состояние прошивки')
     return state
 
 
 def validate(device, value, seconds):
     low, high = DEVICES[device][3:]
-    if not low <= value <= high or (device in (1, 2, 3, 13, 14, 17, 18, 19) and value == 0):
+    if type(value) is not int or not low <= value <= high or (device in (1, 2, 3, 13, 14, 17, 18, 19) and value == 0):
         raise ValueError(f'значение: {low}..{high}; нулевое движение двигателя не запускается')
     if not math.isfinite(seconds) or not (seconds == 0 or 0.1 <= seconds <= 60):
         raise ValueError('длительность: 0 (до STOP) или 0.1..60 секунд')
@@ -113,7 +114,8 @@ class Simulator:
         self.until = self.feed = 0.0
         self.jog = False
         self.outputs = [1,3,5,2,4,6]
-        self.values = {11: 1500, 12: 1500, 15: 80, 16: 148}
+        # Simulated measured positions, never startup targets sent to hardware.
+        self.values = {11: 1500, 12: 1500, 15: 80, 16: 148, 20: 150}
         self.lock = threading.Lock()
 
     def request(self, command, payload=b''):
@@ -155,9 +157,12 @@ class Simulator:
                 self.outputs = list(payload)
                 return b'\x01'
             if command == PROBE:
-                known = payload[1] in ((0x21,0x22,0x23) if payload[0] == 1 else (13,106))
+                known = payload[1] in ((0x21,0x22,0x23) if payload[0] == 1 else (8,13,106))
                 return bytes([1 if known else 4, 0 if known else 1])
             if command == READ:
+                if payload[0] == 10:
+                    active = self.state.device == 10 and self.state.phase == 2
+                    return struct.pack('<Bii', 1, self.state.value if active else 0, 2 if active else 0)
                 return struct.pack('<Bii', 1, self.values.get(payload[0], 0), self.outputs[payload[0]-4] if 4 <= payload[0] <= 9 else 0)
             raise RuntimeError('unknown simulated command')
 
@@ -270,7 +275,7 @@ class Console:
             result, value, extra = struct.unpack('<Bii', data)
             if result != 1:
                 raise RuntimeError(RESULTS.get(result, str(result)))
-            units = 'TPM, ticks' if self.selected <= 3 else 'угол, нагрузка' if self.selected >= 15 else 'счётчик выданных шагов' if self.selected in (13, 14) else 'командное состояние выхода'
+            units = 'TPM, ticks' if self.selected <= 3 else 'угол, нагрузка' if self.selected in (15, 16, 20) else 'счётчик выданных шагов' if self.selected in (13, 14) else 'командное состояние выхода'
             print(f'{"СИМУЛЯЦИЯ: " if self.simulated else ""}{units}: {value}, {extra}')
         elif command == 'run':
             if self.selected is None:
@@ -314,16 +319,16 @@ class Console:
 class KeyboardPanel:
     """Only real keyboard events renew motion. No background motion resending."""
     RELEASE_SECONDS = 0.16
-    ORDER = [17] + list(range(1, 17))
+    ORDER = [17] + list(range(1, 17)) + [20]
     GROUPS = {ord('1'): [17], ord('2'): [1, 2, 3], ord('3'): [4, 5, 6],
               ord('4'): [7, 8, 9], ord('5'): [10], ord('6'): [11, 12],
-              ord('7'): [13, 14], ord('8'): [15, 16]}
+              ord('7'): [13, 14], ord('8'): [15, 16, 20]}
 
     def __init__(self, console, clock=time.monotonic):
         self.console, self.clock = console, clock
         self.selected = 17
         self.amount = {1: 10000, 2: 10000, 3: 10000, 10: 10,
-                       11: 10, 12: 10, 13: 5, 14: 80, 15: 2, 16: 2, 17: 50}
+                       11: 10, 12: 10, 13: 5, 14: 80, 15: 2, 16: 2, 17: 50, 20: 2}
         self.servo_goal = {11: 1500, 12: 1500}
         self.servo_last_key = {11: None, 12: None}
         self.holding = False
@@ -359,6 +364,8 @@ class KeyboardPanel:
                   (16, 400, 16) if device == 14 else (1, 5, 1))
         low, high, step = bounds
         self.amount[device] = max(low, min(high, self.amount[device] + direction * step))
+        if device == 10:
+            self.message = f'Мощность: {self.amount[device]}% PWM; W — пуск, S / Space — стоп.'
 
     def read(self):
         self.stop()
@@ -393,12 +400,14 @@ class KeyboardPanel:
                 value = 1 if device <= 9 else self.amount[device]
             elif device in (11, 12):
                 value = max(500, min(2500, self.servo_goal[device] + sign * self.amount[device]))
-            elif device in (15, 16):
+            elif device in (15, 16, 20):
                 # Always use measured angle, not a guessed previous goal.
                 data = self.console.transport.request(READ, bytes([device]))
                 if len(data) != 9 or data[0] != 1:
                     raise RuntimeError('Dynamixel не ответил; движение не запущено')
                 angle = struct.unpack('<i', data[1:5])[0]
+                if not 0 <= angle <= 300:
+                    raise RuntimeError('Dynamixel: некорректный угол; движение не запущено')
                 value = max(0, min(300, angle + sign * self.amount[device]))
             else:
                 value = sign * self.amount[device]
@@ -479,6 +488,7 @@ class KeyboardPanel:
                  'База: W/S или ↑/↓ — вперёд/назад; A/D или ←/→ — влево/вправо; Q/E — поворот.',
                  'Остальные: W/↑/→ — плюс/включить; S/↓/← — минус (насосы/клапаны: выкл).',
                  '+ / - — шаг или скорость; R — чтение; ПРОБЕЛ — стоп; X / Esc — выход.',
+                 'Воздуходуйка: + / - мощность на 5% (1–100% PWM), затем W — пуск, S — стоп.',
                  '',
                  'Каждое нажатие даёт короткое движение. Нет автоповтора → стоп ≤180 мс на плате.',
                  'В SSH нет key-up: до первого автоповтора при удержании возможна пауза.',
@@ -525,15 +535,21 @@ def main():
     parser.add_argument('--timeout', type=float, default=0.3)
     parser.add_argument('--list', action='store_true', help='показать USB-UART порты')
     parser.add_argument('--keyboard', action='store_true', help='прежний экран клавиш вместо меню')
-    parser.add_argument('--settings', help='путь к JSON-настройкам меню')
+    parser.add_argument('--bench', action='store_true', help='диагностика и отдельные тесты устройств')
+    parser.add_argument('--settings', help='путь к JSON-настройкам пульта')
     parser.add_argument('--line', action='store_true', help='старый построчный режим select/run, вместо клавиш')
-    parser.add_argument('--simulate', action='store_true', help='демонстрация меню без платы и движения')
+    parser.add_argument('--simulate', action='store_true', help='симуляция пульта без платы и движения')
     args = parser.parse_args()
+    if sum((args.line, args.keyboard, args.bench)) > 1:
+        parser.error('выберите один режим: --bench, --keyboard или --line')
+    normal = not (args.line or args.keyboard or args.bench)
+    if normal:
+        from control_panel import Controller, ControlPanel, Simulator as ControlSimulator
     if not 0.05 <= args.timeout <= 0.4:
         parser.error('--timeout: 0.05..0.4 секунд, чтобы не задерживать heartbeat')
     port = None
     if args.simulate:
-        transport = Simulator()
+        transport = ControlSimulator() if normal else Simulator()
         print('СИМУЛЯЦИЯ: плата не подключается, показания не являются измерениями.')
     else:
         try:
@@ -559,7 +575,7 @@ def main():
         port.reset_input_buffer()
         transport = Transport(port, args.timeout)
         print(f'Порт {port_name}, {args.baudrate} бод. Проверка версии прошивки…')
-    console = Console(transport, args.simulate)
+    console = Controller(transport, args.simulate) if normal else Console(transport, args.simulate)
 
     def terminate(signum, _frame):
         raise SystemExit(128 + signum)
@@ -577,10 +593,15 @@ def main():
             if args.keyboard:
                 panel = KeyboardPanel(console)
             else:
-                from bench_menu import MenuPanel
                 from pathlib import Path
-                settings = Path(args.settings) if args.settings else Path(__file__).resolve().parents[1] / ('bench_settings.simulated.json' if args.simulate else 'bench_settings.json')
-                panel = MenuPanel(console, settings)
+                root = Path(__file__).resolve().parents[1]
+                suffix = '.simulated.json' if args.simulate else '.json'
+                settings_path = Path(args.settings) if args.settings else root / (('control_settings' if normal else 'bench_settings') + suffix)
+                if normal:
+                    panel = ControlPanel(console, settings_path, legacy_path=root / ('bench_settings' + suffix))
+                else:
+                    from bench_menu import MenuPanel
+                    panel = MenuPanel(console, settings_path)
             curses.wrapper(panel.run)
     finally:
         try:

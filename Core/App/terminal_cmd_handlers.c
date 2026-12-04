@@ -549,7 +549,60 @@ static void BenchReadCmd(uint8_t* data, uint8_t length)
   Terminal.SendResponse(&response);
 }
 
+static void ControlStatusCmd(uint8_t* data, uint8_t length)
+{
+  (void)data;
+  if (length) { BenchReply(BOARD_CONTROL_STATUS, BENCH_INVALID); return; }
+  struct control_state_s state;
+  ControlGetState(&state);
+  struct terminal_response_s response;
+  response.cmd = BOARD_CONTROL_STATUS;
+  memcpy(response.data, "EBM1", 4);
+  response.data[4] = 1; response.data[5] = state.ready;
+  Word32_ToByte(&state.active, response.data + 6);
+  Word32_ToByte(&state.faults, response.data + 10);
+  response.data[14] = state.last_device; response.data[15] = state.result;
+  response.data[16] = state.stopping; response.data_length = 17;
+  Terminal.SendResponse(&response);
+}
+
+static void ControlSetCmd(uint8_t* data, uint8_t length)
+{
+  int32_t value;
+  if (length != 5) { BenchReply(BOARD_CONTROL_SET, BENCH_INVALID); return; }
+  ByteTo_Word32(data + 1, &value);
+  BenchReply(BOARD_CONTROL_SET, ControlSet(data[0], value));
+}
+
+static void ControlJogCmd(uint8_t* data, uint8_t length)
+{
+  int32_t value;
+  if (length != 5) { BenchReply(BOARD_CONTROL_JOG, BENCH_INVALID); return; }
+  ByteTo_Word32(data + 1, &value);
+  BenchReply(BOARD_CONTROL_JOG, ControlJog(data[0], value));
+}
+
+static void ControlDriveCmd(uint8_t* data, uint8_t length)
+{
+  int16_t forward, left, rotate;
+  if (length != 6) { BenchReply(BOARD_CONTROL_DRIVE, BENCH_INVALID); return; }
+  ByteTo_Word16(data, &forward); ByteTo_Word16(data + 2, &left); ByteTo_Word16(data + 4, &rotate);
+  BenchReply(BOARD_CONTROL_DRIVE, ControlDrive(forward, left, rotate));
+}
+
+static void ControlStopCmd(uint8_t* data, uint8_t length)
+{
+  if (length != 1) { BenchReply(BOARD_CONTROL_STOP, BENCH_INVALID); return; }
+  if (!data[0]) { BenchStop(); BenchReply(BOARD_CONTROL_STOP, BENCH_OK); }
+  else BenchReply(BOARD_CONTROL_STOP, ControlStop(data[0]));
+}
+
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_Ping] = Ping,
+                                                                                              [BOARD_CONTROL_STATUS] = ControlStatusCmd,
+                                                                                              [BOARD_CONTROL_SET] = ControlSetCmd,
+                                                                                              [BOARD_CONTROL_JOG] = ControlJogCmd,
+                                                                                              [BOARD_CONTROL_DRIVE] = ControlDriveCmd,
+                                                                                              [BOARD_CONTROL_STOP] = ControlStopCmd,
                                                                                               [BOARD_BENCH_STATUS] = BenchStatusCmd,
                                                                                               [BOARD_BENCH_RUN] = BenchRunCmd,
                                                                                               [BOARD_BENCH_JOG] = BenchJogCmd,
