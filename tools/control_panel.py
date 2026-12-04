@@ -335,7 +335,7 @@ class ControlPanel:
                 actions.pop(20, None)
             elif self.selected == 20 and key == ord('z'):
                 movement = None
-                actions[20] = 90
+                actions[20] = 300
             elif key in self.CUP_KEYS:
                 self.select(self.CUP_KEYS[key])
                 movement = None
@@ -461,7 +461,7 @@ class ControlPanel:
                  'X / Esc — STOP и выход          P / ; — клапаны 1–3 вкл / выкл', '',
                  f'magazine J={self.profiles[20]["close"]}°; L={self.profiles[20]["open"]}° (None = не настроено)',
                  'Shift+J / Shift+L — сохранить измеренный угол magazine, без движения',
-                 'Выбран magazine: T / Y — шаг −/+10°, Z — абсолютные 90°',
+                 'Выбран magazine: T / Y — шаг −/+10°, Z — абсолютные 300°',
                  'H — захват кубка | N — полка | M — лифт кубка | ↑/↓ — подстройка',
                  '1 база | 2 Maxon | 3 насосы | 4 клапаны | 5 blower | 6 RC | 7 лифты | 8 DXL',
                  f'Выбрано: {bench.DEVICES[self.selected][0]} — {bench.DEVICES[self.selected][1]}',

@@ -156,12 +156,12 @@ class PanelTests(unittest.TestCase):
         self.panel.process([curses.KEY_UP])
         self.assertEqual(self.sets()[-1], (20,298))
 
-    def test_selected_magazine_ten_degree_steps_and_absolute_ninety(self):
+    def test_selected_magazine_ten_degree_steps_and_absolute_three_hundred(self):
         self.sim.values[20] = 50
         self.keys('y')
         self.keys('t')
         self.keys('z')
-        self.assertEqual(self.sets(), [(20,60), (20,50), (20,90)])
+        self.assertEqual(self.sets(), [(20,60), (20,50), (20,300)])
         self.assertIsNone(self.panel.profiles[20]['open'])
         self.assertIsNone(self.panel.profiles[20]['close'])
         self.keys('8tyz')  # cursor is now selected
@@ -171,10 +171,10 @@ class PanelTests(unittest.TestCase):
         self.keys('yz ')
         self.assertEqual(self.sets(), [])
         self.keys('yfz')
-        self.assertEqual(self.sets(), [(20,90)])
+        self.assertEqual(self.sets(), [(20,300)])
         self.keys('zf')
         self.active()
-        self.assertEqual(self.sets(), [(20,90)])
+        self.assertEqual(self.sets(), [(20,300)])
 
     def test_typing_target_only_saves_then_enter_runs(self):
         self.keys('g123\n')

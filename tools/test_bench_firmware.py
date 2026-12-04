@@ -298,11 +298,20 @@ int main(void){
  puts("PASS: wheel/base mutual exclusion, individual-wheel lease, base bus failure isolation, base STOP alias, all-channel heartbeat loss");
 
  stall=1;
- assert(ControlSet(10,75)==BENCH_OK && ControlSet(20,10)==BENCH_OK);Update();
+ angles[2]=0;
+ assert(ControlSet(10,75)==BENCH_OK && ControlSet(20,300)==BENCH_OK);Update();
+ for(int i=0;i<6;i++){ticks+=500;BenchHeartbeat();Update();}
+ assert(control_slots[20].active && !control_slots[20].arrived);
+ angles[2]=300;
+ ticks+=50;BenchHeartbeat();Update();
+ assert(control_slots[20].active && control_slots[20].arrived);
+ assert(ControlStop(20)==BENCH_OK);Update();
+ assert(ControlSet(20,0)==BENCH_OK);Update();
  TickType_t original_start=control_slots[20].started;
- for(int i=0;i<4;i++){
-  ticks+=500;assert(ControlSet(20,10)==BENCH_OK);Update();
+ for(int i=0;i<8;i++){
+  ticks+=500;assert(ControlSet(20,0)==BENCH_OK);Update();
   assert(control_slots[20].started==original_start);
+  if(i<7)assert(control_slots[20].active);
  }
  assert(physical_mask==ControlBit(10) && (control_faults&ControlBit(20)) && control_result==BENCH_TIMEOUT);
  positions[0]=positions[1]=0;

@@ -610,7 +610,9 @@ static void ControlUpdate(void)
                     else {
                         int32_t diff = angle - s->applied;
                         if (diff >= -3 && diff <= 3) s->arrived = 1;
-                        if (!s->arrived && now - s->started >= pdMS_TO_TICKS(2000)) ControlOff(d, BENCH_TIMEOUT);
+                        /* Give the full 300-degree magazine sweep time to finish. */
+                        TickType_t timeout = pdMS_TO_TICKS(d == BENCH_MAGAZINE ? 4000 : 2000);
+                        if (!s->arrived && now - s->started >= timeout) ControlOff(d, BENCH_TIMEOUT);
                     }
                 }
                 else if ((d <= BENCH_MAXON_3 || d == BENCH_BASE_FORWARD) && now - s->poll >= pdMS_TO_TICKS(100)) {
