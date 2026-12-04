@@ -150,6 +150,25 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.runs(), [])
         self.assertNotIn(app.JOG, [c for c, _ in self.sim.sent])
 
+    def test_id8_single_steps_use_reading_without_persisting_goals(self):
+        self.menu.select(20)
+        self.menu.page = 'device'
+        original = copy.deepcopy(self.menu.profiles[20])
+        for action, measured, goal in (('id8_plus', 150, 160), ('id8_minus', 6, 0)):
+            self.sim.values[20] = measured
+            self.menu.action_index = [name for name, _ in self.menu.actions()].index(action)
+            self.menu.handle(None, 10)
+            self.assertEqual(self.menu.actions()[self.menu.action_index][0], 'read')
+            self.assertEqual(self.sim.sent[-1], (app.JOG, struct.pack('<Bi', 20, goal)))
+            self.menu.handle(None, 10)
+        jogs = [struct.unpack('<Bi', payload) for cmd, payload in self.sim.sent if cmd == app.JOG]
+        self.assertEqual(jogs, [(20, 160), (20, 0)])
+        self.assertEqual(self.menu.profiles[20], original)
+        self.assertEqual(self.menu.amount[20], original['step'])
+        self.assertFalse(self.path.exists())
+        self.menu.select(16)
+        self.assertFalse(any(name.startswith('id8_') for name, _ in self.menu.actions()))
+
     def test_magazine_settings_bounds_none_and_legacy_load(self):
         profiles = settings.defaults()
         settings.validate(profiles)

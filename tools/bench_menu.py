@@ -104,6 +104,18 @@ class MenuPanel(KeyboardPanel):
         self.change(field, value)
         self.message = f'{field}: сохранено {value}; новое движение не запускалось.'
 
+    def step_id8_for_test(self, key):
+        if self.selected != 20:
+            return
+        self.stop()
+        # A quick test does not change the stored target, presets, or W/S step.
+        original_step = self.amount[20]
+        self.amount[20] = 10
+        try:
+            super().move(key)
+        finally:
+            self.amount[20] = original_step
+
     def diagnostics(self):
         self.stop()
         self.report = []
@@ -161,6 +173,9 @@ class MenuPanel(KeyboardPanel):
                      ('close',f'ЗАКРЫТЬ: {c["close"] if c["close"] is not None else "не настроено"}'),
                      ('set_open','Запомнить текущую позицию как ОТКРЫТО'),
                      ('set_close','Запомнить текущую позицию как ЗАКРЫТО')]
+        if d == 20:
+            rows += [('id8_plus', 'Тест ID 8 без тяги: шаг +10°'),
+                     ('id8_minus', 'Тест ID 8 без тяги: шаг −10°')]
         return rows + [('read','Прочитать состояние'),('probe','Диагностика связи / выхода'),('back','Назад к устройствам')]
 
     def edit(self, screen, field):
@@ -190,6 +205,10 @@ class MenuPanel(KeyboardPanel):
                 self.message='Сначала подстройте W/S, затем «Запомнить ... как ОТКРЫТО/ЗАКРЫТО».'
             else:self.start(endpoint)
         elif action in ('set_open','set_close'):self.capture(action[4:])
+        elif action in ('id8_plus', 'id8_minus'):
+            # Repeated Enter after a test points to read-only status.
+            self.action_index = next(i for i, (name, _) in enumerate(self.actions()) if name == 'read')
+            self.step_id8_for_test(ord('w') if action == 'id8_plus' else ord('s'))
         elif action=='read':self.read()
         elif action=='probe':self.diagnostics()
         elif action=='back':self.stop();self.page='devices'
