@@ -247,7 +247,7 @@ class ControlPanel:
         self.persist()
         self.message = f'magazine: {field} = {value}°. Сохранено без движения.'
 
-    def move_selected(self, direction):
+    def move_selected(self, direction, step=None):
         d, c = self.selected, self.profiles[self.selected]
         direction *= -1 if c['invert'] else 1
         if d <= 3:
@@ -259,7 +259,8 @@ class ControlPanel:
             low, high = settings.bounds(d)
             if value is None or not low <= value <= high:
                 raise Rejected('Нет корректного исходного положения')
-            self.start(d, max(low, min(high, value + direction * c['step'])))
+            increment = c['step'] if step is None else step
+            self.start(d, max(low, min(high, value + direction * increment)))
         elif d <= 10:
             if direction > 0:
                 self.start(d)
@@ -327,8 +328,14 @@ class ControlPanel:
             elif key in self.MOTION:
                 motion = self.MOTION[key]
             elif key in (curses.KEY_UP,curses.KEY_DOWN):
-                movement = 1 if key == curses.KEY_UP else -1
+                movement = (1 if key == curses.KEY_UP else -1, None)
                 actions.pop(self.selected, None)
+            elif self.selected == 20 and key in (ord('t'), ord('y')):
+                movement = (1 if key == ord('y') else -1, 10)
+                actions.pop(20, None)
+            elif self.selected == 20 and key == ord('z'):
+                movement = None
+                actions[20] = 90
             elif key in self.CUP_KEYS:
                 self.select(self.CUP_KEYS[key])
                 movement = None
@@ -352,6 +359,8 @@ class ControlPanel:
                     self.message = f'magazine: {field} не настроено. Непроверенные 180° не подставляются.'
                 else:
                     actions[20] = value
+                    if self.selected == 20:
+                        movement = None
             elif key in (ord('J'),ord('L')):
                 captures.add('close' if key == ord('J') else 'open')
             elif key in (ord('['),ord(']')):
@@ -386,12 +395,14 @@ class ControlPanel:
                 if value is None:
                     self.message = 'Цель не задана. R — прочитать; G — задать угол.'
                 else:
+                    movement = None
                     actions[self.selected] = value
             elif key in (ord(','),ord('.')):
                 value = self.profiles[self.selected]['close' if key == ord(',') else 'open']
                 if value is None:
                     self.message = 'Сохранённая позиция не настроена; движение не отправлено.'
                 else:
+                    movement = None
                     actions[self.selected] = value
         if self.running:
             if read_device is not None:
@@ -412,7 +423,7 @@ class ControlPanel:
                 self.message = f'{bench.DEVICES[device][0]}: {error}'
         if movement is not None and self.running:
             try:
-                self.move_selected(movement)
+                self.move_selected(*movement)
             except Rejected as error:
                 self.message = str(error)
         if motion is not None and self.running:
@@ -449,7 +460,8 @@ class ControlPanel:
                  'SPACE — ОСТАНОВИТЬ ВСЁ          I / K — насосы 1–3 вкл / выкл',
                  'X / Esc — STOP и выход          P / ; — клапаны 1–3 вкл / выкл', '',
                  f'magazine J={self.profiles[20]["close"]}°; L={self.profiles[20]["open"]}° (None = не настроено)',
-                 'Shift+J / Shift+L — сохранить измеренный угол magazine, без движения', '',
+                 'Shift+J / Shift+L — сохранить измеренный угол magazine, без движения',
+                 'Выбран magazine: T / Y — шаг −/+10°, Z — абсолютные 90°',
                  'H — захват кубка | N — полка | M — лифт кубка | ↑/↓ — подстройка',
                  '1 база | 2 Maxon | 3 насосы | 4 клапаны | 5 blower | 6 RC | 7 лифты | 8 DXL',
                  f'Выбрано: {bench.DEVICES[self.selected][0]} — {bench.DEVICES[self.selected][1]}',
