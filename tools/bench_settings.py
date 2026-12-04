@@ -28,6 +28,8 @@ def defaults():
 def bounds(device):
     if device == 20:
         return (0, 300)
+    if device == 12:
+        return (1, 2500)
     return (-200000,200000) if device <= 3 else (1,1) if device <= 9 else (1,100) if device == 10 else (500,2500) if device <= 12 else (-40000,40000) if device <= 14 else (0,300) if device <= 16 else (-200,200) if device <= 18 else (-500,500)
 
 

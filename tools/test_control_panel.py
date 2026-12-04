@@ -55,6 +55,16 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(self.sets(), [])
         self.active()
 
+    def test_shelf_only_accepts_manual_targets_below_500(self):
+        self.keys('ng450\n\n')
+        self.assertEqual(self.sets(), [(12, 450)])
+        self.panel.process([curses.KEY_DOWN])
+        self.assertEqual(self.sets()[-1], (12, 440))
+        with self.assertRaises(ValueError):
+            self.control.set(11, 450)
+        with self.assertRaises(ValueError):
+            self.control.set(12, 0)
+
     def test_simultaneous_drive_blower_pumps_valves_and_magazine(self):
         self.panel.profiles[20]['open'] = 122
         self.keys('wuipl')

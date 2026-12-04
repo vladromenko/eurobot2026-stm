@@ -79,7 +79,7 @@ static void reset_pin(uint32_t pin){
 }
 static uint32_t pulse[2];
 static void set_pulse(enum pwm_output_e out,uint32_t v){assert(out==PWM_OUTPUT_5||out==PWM_OUTPUT_6);pulse[out-PWM_OUTPUT_5]=v;}
-static void pwm_enable(enum pwm_output_e out){assert(pulse[out-PWM_OUTPUT_5]>=500);activate(out==PWM_OUTPUT_6?11:12);}
+static void pwm_enable(enum pwm_output_e out){assert(pulse[out-PWM_OUTPUT_5]>=(out==PWM_OUTPUT_6?500:1));activate(out==PWM_OUTPUT_6?11:12);}
 static void pwm_disable(enum pwm_output_e out){deactivate(out==PWM_OUTPUT_6?11:12);}
 #define GPIOA 1
 #define PWM5_PA0 1
@@ -152,6 +152,9 @@ int main(void){
  assert(BenchSubmit(4,2,500)==BENCH_INVALID && BenchSubmit(4,1,99)==BENCH_INVALID);
  assert(BenchSubmit(1,0,500)==BENCH_INVALID && BenchSubmit(1,200001,500)==BENCH_INVALID);
  assert(BenchSubmit(11,499,500)==BENCH_INVALID && BenchSubmit(15,301,500)==BENCH_INVALID);
+ assert(BenchSubmit(12,0,500)==BENCH_INVALID && BenchSubmit(12,2501,500)==BENCH_INVALID);
+ assert(BenchSubmit(12,450,500)==BENCH_OK);Update();assert(pulse[0]==450 && enabled_device==12);
+ BenchStop();Update();
  unsigned before=enable_calls;
  assert(BenchSubmit(4,1,500)==BENCH_OK);BenchStop();Update();
  assert(enable_calls==before && state.phase==BENCH_STOPPED);
@@ -262,8 +265,9 @@ int main(void){
  before=stop_calls;Update();assert(stop_calls==before);
  uint32_t auxiliary=ControlBit(4)|ControlBit(7)|ControlBit(10)|ControlBit(11)|ControlBit(15)|ControlBit(16)|ControlBit(20);
  assert(physical_mask==(auxiliary|7) && blower_duty==75 && pulse[1]==1700);
- assert(ControlSet(12,1300)==BENCH_OK);Update();
- assert(pulse[0]==1300 && pulse[1]==1700 && (physical_mask&ControlBit(12)));
+ assert(ControlSet(11,450)==BENCH_INVALID && ControlSet(12,0)==BENCH_INVALID);
+ assert(ControlSet(12,450)==BENCH_OK);Update();
+ assert(pulse[0]==450 && pulse[1]==1700 && (physical_mask&ControlBit(12)));
  assert(ControlStop(12)==BENCH_OK);Update();
  assert(pulse[0]==0 && pulse[1]==1700 && physical_mask==(auxiliary|7));
  assert(base_speed.dx>0 && base_speed.dy<0 && base_speed.dphi>0);

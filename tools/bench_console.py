@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+from bench_settings import bounds
+
 STATUS, RUN, HEARTBEAT, STOP, READ, JOG, PROBE, OUTPUTS = range(0x70, 0x78)
 RESULTS = {0: 'неверные параметры', 1: 'OK', 2: 'занято', 3: 'плата ещё не готова',
            4: 'нет ответа устройства / ошибка шины', 5: 'таймаут движения',
@@ -27,8 +29,8 @@ DEVICES = {
     8: ('valve2', 'Power Output 4', '1 = включить катушку', 1, 1),
     9: ('valve3', 'Power Output 6', '1 = включить катушку', 1, 1),
     10: ('blower', 'PWM8, 1 кГц', 'заполнение PWM, %', 1, 100),
-    11: ('cup_pick', 'PWM6', 'импульс RC-серво, мкс', 500, 2500),
-    12: ('cup_shelf', 'PWM5', 'импульс RC-серво, мкс', 500, 2500),
+    11: ('cup_pick', 'PWM6', 'импульс RC-серво, мкс', *bounds(11)),
+    12: ('cup_shelf', 'PWM5', 'импульс RC-серво, мкс', *bounds(12)),
     13: ('pump_lift', 'Stepper Output 1', 'относительные полные шаги; + вверх, − вниз; 25/мм', -40000, 40000),
     14: ('cup_lift', 'Stepper Output 2', 'относительные микрошаги; + вверх, − вниз; ~400/мм', -40000, 40000),
     15: ('cursor', 'USART3, ID 13', 'абсолютный угол, градусы', 0, 300),
@@ -399,7 +401,8 @@ class KeyboardPanel:
                     return
                 value = 1 if device <= 9 else self.amount[device]
             elif device in (11, 12):
-                value = max(500, min(2500, self.servo_goal[device] + sign * self.amount[device]))
+                low, high = DEVICES[device][3:]
+                value = max(low, min(high, self.servo_goal[device] + sign * self.amount[device]))
             elif device in (15, 16, 20):
                 # Always use measured angle, not a guessed previous goal.
                 data = self.console.transport.request(READ, bytes([device]))

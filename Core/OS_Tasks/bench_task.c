@@ -113,7 +113,8 @@ static uint8_t Valid(uint8_t device, int32_t value, uint16_t duration)
     if (device >= BENCH_MAXON_1 && device <= BENCH_MAXON_3) return value >= -200000 && value <= 200000 && value != 0;
     if (device >= BENCH_PUMP_1 && device <= BENCH_VALVE_3) return value == 1;
     if (device == BENCH_BLOWER) return value >= 1 && value <= 100;
-    if (device == BENCH_CUP_PICK || device == BENCH_CUP_SHELF) return value >= 500 && value <= 2500;
+    if (device == BENCH_CUP_PICK) return value >= 500 && value <= 2500;
+    if (device == BENCH_CUP_SHELF) return value > 0 && value <= 2500;
     if (device == BENCH_PUMP_LIFT || device == BENCH_CUP_LIFT) return value >= -40000 && value <= 40000 && value != 0;
     if (IsDynamixel(device)) return value >= 0 && value <= 300;
     if (device == BENCH_BASE_FORWARD || device == BENCH_BASE_LEFT) return value >= -200 && value <= 200 && value != 0;
