@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'Core/App/terminal_cmd_handlers.c').read_text()
 # Compile the complete contiguous vacuum-handler section, with only its IO mocked.
-section = 'static void SetVacuumMask' + source.split('static void SetVacuumMask', 1)[1].split('static void SendImpellerResponse', 1)[0]
+section = 'static const uint32_t pump_outputs' + source.split('static const uint32_t pump_outputs', 1)[1].split('static void SendImpellerResponse', 1)[0]
 stubs = r'''
 #include <stdint.h>
 #include <assert.h>
@@ -27,39 +27,43 @@ static void send(struct terminal_response_s* r) { reply = *r; }
 static const struct { void (*SendResponse)(struct terminal_response_s*); } Terminal = {send};
 '''
 harness = r'''
+typedef void (*handler_t)(uint8_t*, uint8_t);
 int main(void) {
     const uint32_t pump[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
     const uint32_t valve[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
+    const handler_t on[2] = {PumpOn, ValvesOn}, off[2] = {PumpOff, ValvesOff};
+    const uint8_t on_cmd[2] = {BOARD_POWER_ON_PUMP, BOARD_POWER_ON_VALVES};
+    const uint8_t off_cmd[2] = {BOARD_POWER_OFF_PUMP, BOARD_POWER_OFF_VALVES};
     for (uint8_t group = 0; group < 2; ++group) {
-        uint32_t all = 0;
-        for (int i = 0; i < 4; ++i) all |= group ? valve[i] : pump[i];
-        for (uint8_t id = 1; id <= 2; ++id) for (uint8_t mask = 0; mask < 16; ++mask) {
-            uint32_t expected = 0;
-            for (int i = 0; i < 4; ++i) if (mask & (1u << i)) expected |= group ? valve[i] : pump[i];
-            uint8_t data[] = {id, mask};
+        const uint32_t* pins = group ? valve : pump;
+        for (uint8_t mask = 0; mask < 16; ++mask) {
+            uint32_t selected = 0;
+            for (int i = 0; i < 4; ++i) if (mask & (1u << i)) selected |= pins[i];
+            uint8_t data[] = {mask};
+            /* ON sets only the selected outputs, the rest (other group, L6474 resets) keep their state */
+            outputs = 0;
+            on[group](data, 1);
+            assert(outputs == selected);
+            assert(reply.cmd == on_cmd[group] && reply.data_length == 1 && reply.data[0] == 1);
             outputs = 0xFFFFFF;
-            if (group) ToggleValves(data, 2); else TogglePumps(data, 2);
-            assert(outputs == ((0xFFFFFF & ~all) | expected));
-            assert(reply.cmd == (group ? BOARD_TOGGLE_VALVES : BOARD_TOGGLE_PUMPS));
-            assert(reply.data_length == 1 && reply.data[0] == 1);
+            off[group](data, 1);
+            assert(outputs == (0xFFFFFF & ~selected));
+            assert(reply.cmd == off_cmd[group] && reply.data[0] == 1);
         }
-    }
-    uint8_t invalid[][3] = {{0, 7, 0}, {3, 7, 0}, {1, 16, 0}};
-    for (int i = 0; i < 3; ++i) {
+        /* No data: ON - outputs 1-3 of the group, OFF - all four */
+        outputs = 0;
+        on[group](0, 0);
+        assert(outputs == (pins[0] | pins[1] | pins[2]) && reply.data[0] == 1);
+        outputs = 0xFFFFFF;
+        off[group](0, 0);
+        assert(outputs == (0xFFFFFF & ~(pins[0] | pins[1] | pins[2] | pins[3])) && reply.data[0] == 1);
+        /* Malformed requests change nothing */
+        uint8_t bad[] = {16, 1};
         uint32_t before = writes;
-        TogglePumps(invalid[i], 2); assert(reply.data[0] == 0 && writes == before);
+        on[group](bad, 1); assert(reply.data[0] == 0 && writes == before);
+        off[group](bad + 1, 2); assert(reply.data[0] == 0 && writes == before);
     }
-    uint8_t valid[] = {1, 7, 0};
-    for (int len = 0; len <= 3; ++len) if (len != 2) {
-        uint32_t before = writes;
-        ToggleValves(valid, len); assert(reply.data[0] == 0 && writes == before);
-    }
-    outputs = 0;
-    PumpOn(0, 0);
-    assert(outputs == (SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_5));
-    assert(reply.cmd == BOARD_POWER_ON_PUMP && reply.data_length == 0);
-    PumpOff(0, 0); assert(outputs == 0 && reply.cmd == BOARD_POWER_OFF_PUMP);
-    puts("PASS: 64 masks/IDs, isolated pump/valve groups and L6474 reset bits, malformed requests, demo ON/OFF");
+    puts("PASS: pump/valve ON/OFF for 16 masks each, defaults without data, malformed requests");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-vacuum-') as tmp:

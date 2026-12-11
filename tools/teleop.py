@@ -28,8 +28,8 @@ BOARD_GRIPPER_VERTICAL = 0x15
 BOARD_TOGGLE_CURSOR = 0x16
 BOARD_GRIPPER_SLIDE = 0x17
 BOARD_GET_IMU = 0x18
-BOARD_TOGGLE_PUMPS = 0x21
-BOARD_TOGGLE_VALVES = 0x22
+BOARD_POWER_ON_VALVES = 0x19
+BOARD_POWER_OFF_VALVES = 0x1A
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
@@ -155,12 +155,21 @@ class Robot:
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
 
     def pump(self, on):
-        self.vacuum_mask(BOARD_TOGGLE_PUMPS, 7 if on else 0)
+        self.vacuum(BOARD_POWER_ON_PUMP if on else BOARD_POWER_OFF_PUMP)
 
-    def vacuum_mask(self, command, mask):
-        data = self.request(command, bytes([1, mask]))
+    def valves(self, on):
+        self.vacuum(BOARD_POWER_ON_VALVES if on else BOARD_POWER_OFF_VALVES)
+
+    def vacuum(self, command, mask=None):
+        """ON/OFF of pumps or valves; mask bits 0..3 = outputs 1..4 of the group, None - firmware default."""
+        data = self.request(command, b'' if mask is None else bytes([mask]))
         if data != b'\x01':
             raise RuntimeError('насосы/клапаны: команда отклонена')
+
+    def vacuum_mask(self, on_command, off_command, mask):
+        """Leave exactly the mask outputs of the group on."""
+        self.vacuum(off_command, 0x0F & ~mask)
+        self.vacuum(on_command, mask)
 
     def gripper_move(self, command, payload, title):
         timeout, self.timeout = self.timeout, GRIPPER_TIMEOUT
@@ -334,9 +343,9 @@ class Teleop:
             if self.call('насосы выкл', lambda: self.robot.pump(False)):
                 self.pump = False
         elif char == 'n':
-            self.call('клапаны вкл', lambda: self.robot.vacuum_mask(BOARD_TOGGLE_VALVES, 7))
+            self.call('клапаны вкл', lambda: self.robot.valves(True))
         elif char == 'z':
-            self.call('клапаны выкл', lambda: self.robot.vacuum_mask(BOARD_TOGGLE_VALVES, 0))
+            self.call('клапаны выкл', lambda: self.robot.valves(False))
         elif char == 'g':
             self.call('захват цикл', lambda: self.robot.gripper(1))
         elif char == 'f':
@@ -523,10 +532,11 @@ def main():
         port.reset_input_buffer()
         if args.pump_mask is not None or args.valve_mask is not None:
             robot = Robot(port, args.timeout)
-            for cmd, mask in ((BOARD_TOGGLE_PUMPS, args.pump_mask), (BOARD_TOGGLE_VALVES, args.valve_mask)):
+            for title, on_cmd, off_cmd, mask in (('насосы', BOARD_POWER_ON_PUMP, BOARD_POWER_OFF_PUMP, args.pump_mask),
+                                                 ('клапаны', BOARD_POWER_ON_VALVES, BOARD_POWER_OFF_VALVES, args.valve_mask)):
                 if mask is not None:
-                    robot.vacuum_mask(cmd, mask)
-                    print(f'OK: команда 0x{cmd:02X}, маска {mask:#x}')
+                    robot.vacuum_mask(on_cmd, off_cmd, mask)
+                    print(f'OK: {title}, маска {mask:#x}')
             return
         if args.impeller or args.impeller_duty is not None:
             impeller_once(Robot(port, args.timeout), args)

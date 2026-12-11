@@ -1,22 +1,67 @@
 #!/usr/bin/env bash
-# SSH keyboard control; --bench opens single-device tests/diagnostics.
-# Run on the computer physically connected to USART1. No browser/server required.
-# SSH example: ./start.sh /dev/ttyUSB0
-# UI only, without hardware: ./start.sh --simulate
+# Start keyboard teleoperation (tools/teleop.py) over USART1.
+# Usage: ./start.sh [/dev/PORT] [teleop.py options...]; the USB-UART adapter is found automatically.
+#   ./start.sh                                   keyboard control (W/A/S/D/Q/E base, M arm, T/Y impeller on/off,
+#                                                </> its PWM duty -/+5 %, 1/2 grail grippers, 3/4 grail lift up/down,
+#                                                U/J gripper height, H cursor, K/L rack, P/O pumps, N/Z valves, 5 IMU)
+#   ./start.sh --impeller on                     one impeller command and exit (duty set in the firmware, 75 % after reset)
+#   ./start.sh --impeller on --impeller-duty 60  duty 60 % on PWM8
+#   ./start.sh --impeller off
+#   ./start.sh --impeller status                 state and duty read from the board
+#   ./start.sh --impeller-duty 60                set the duty only, the impeller is not turned on or off
+#   ./start.sh --pump-mask 7 --valve-mask 0      leave exactly these pumps / valves on and exit
 set -euo pipefail
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PYTHON="$ROOT/.venv/bin/python3"
+VENV="$ROOT/.venv"
+PYTHON="$VENV/bin/python3"
+TELEOP="$ROOT/tools/teleop.py"
+
 if [[ ! -x "$PYTHON" ]]; then
-    python3 -m venv "$ROOT/.venv"
+    echo "Создаю venv в $VENV"
+    python3 -m venv "$VENV"
 fi
-if [[ " ${*} " != *" --simulate "* && " ${*} " != *" --help "* ]]; then
-    if ! "$PYTHON" -c 'import serial' 2>/dev/null; then
-        "$PYTHON" -m pip install --disable-pip-version-check pyserial
-    fi
+
+if ! "$PYTHON" -c 'import serial' 2>/dev/null; then
+    echo "Устанавливаю pyserial"
+    "$PYTHON" -m pip install --quiet --disable-pip-version-check pyserial
 fi
+
+# macOS ships bash 3.2, where an empty "$@" is an unbound variable under set -u.
 if [[ $# -gt 0 && "$1" == /dev/* ]]; then
     PORT="$1"
     shift
-    exec "$PYTHON" "$ROOT/tools/bench_console.py" --port "$PORT" "$@"
+    exec "$PYTHON" "$TELEOP" --port "$PORT" ${@+"$@"}
 fi
-exec "$PYTHON" "$ROOT/tools/bench_console.py" "$@"
+# No port is needed for these modes, or it is already given with --port.
+for arg in ${@+"$@"}; do
+    case "$arg" in
+        --list|--help|-h|--port|--port=*) exec "$PYTHON" "$TELEOP" "$@" ;;
+    esac
+done
+
+PORTS=()
+# On Linux /dev/serial/by-id names the same adapter as ttyUSB*, so prefer it to avoid duplicates.
+for candidate in /dev/serial/by-id/*; do
+    [[ -e "$candidate" ]] && PORTS+=("$candidate")
+done
+if [[ ${#PORTS[@]} -eq 0 ]]; then
+    # USB-UART adapters show up as usbserial/usbmodem/wchusbserial (macOS) or ttyUSB/ttyACM (Linux)
+    for candidate in /dev/cu.usbserial* /dev/cu.usbmodem* /dev/cu.wchusbserial* /dev/cu.SLAB_USBtoUART* /dev/ttyUSB* /dev/ttyACM*; do
+        [[ -e "$candidate" ]] && PORTS+=("$candidate")
+    done
+fi
+if [[ ${#PORTS[@]} -eq 0 ]]; then
+    echo "USB-UART адаптер не найден. Доступные порты:" >&2
+    "$PYTHON" "$TELEOP" --list >&2
+    echo "Укажите порт явно: ./start.sh /dev/PORT" >&2
+    exit 1
+fi
+if [[ ${#PORTS[@]} -gt 1 ]]; then
+    echo "Найдено несколько портов: ${PORTS[*]}" >&2
+    echo "Укажите порт явно: ./start.sh /dev/PORT" >&2
+    exit 1
+fi
+
+echo "Порт: ${PORTS[0]}"
+exec "$PYTHON" "$TELEOP" --port "${PORTS[0]}" ${@+"$@"}

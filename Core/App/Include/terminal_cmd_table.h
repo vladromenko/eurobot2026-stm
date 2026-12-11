@@ -39,8 +39,8 @@
 #define BOARD_SET_BMS_CALIBRATION_VALUE     0x09    /* [9]  BMS calibration: index, value (uint16) */
 
 #define BOARD_TOGGLE_GRIPPER                0x0A    /* [10] Top and bottom gripper dynamixels: 0 close, 1 open-close cycle */
-#define BOARD_POWER_ON_PUMP                 0x0B    /* [11] Turn on demo pumps 1-3 (power outputs 1/3/5) */
-#define BOARD_POWER_OFF_PUMP                0x0C    /* [12] Turn off all pumps (power outputs 1/3/5/7) */
+#define BOARD_POWER_ON_PUMP                 0x0B    /* [11] [mask 0..15] Turn on pumps, bits 0-3 = power outputs 1/3/5/7; no data - pumps 1-3 */
+#define BOARD_POWER_OFF_PUMP                0x0C    /* [12] [mask 0..15] Turn off pumps; no data - all four */
 
 #define BOARD_IMPELLER_ON                   0x0D    /* [13] Turn the impeller on and optionally set its PWM duty, % */
 #define BOARD_IMPELLER_OFF                  0x0E    /* [14] Turn the impeller off (PWM duty 0) */
@@ -58,29 +58,11 @@
 
 #define BOARD_GET_IMU                       0x18    /* [24] Last MPU-6050 sample: accel g, gyro deg/s, temperature */
 
-/*  Vacuum: [gripper 1 or 2, four-bit channel mask]  */
-#define BOARD_TOGGLE_PUMPS                  0x21    /* [33] Pumps on power outputs 1/3/5/7 */
-#define BOARD_TOGGLE_VALVES                 0x22    /* [34] Valves on power outputs 2/4/6/8 */
-
-/*  Bench: one explicitly requested device at a time (bench_task.c)  */
-#define BOARD_BENCH_STATUS                  0x70    /* [112] EBT1 signature, version, readiness, last test state */
-#define BOARD_BENCH_RUN                     0x71    /* [113] device u8, value i32, duration_ms u16 -> status u8 */
-#define BOARD_BENCH_HEARTBEAT               0x72    /* [114] Keep an active test alive, no device is enabled */
-#define BOARD_BENCH_STOP                    0x73    /* [115] Cancel the test and turn all actuators off */
-#define BOARD_BENCH_READ                    0x74    /* [116] device u8 -> status u8, value i32, extra i32 */
-#define BOARD_BENCH_JOG                     0x75    /* [117] device u8, value i32; 180 ms lease per real key event */
-#define BOARD_BENCH_PROBE                   0x76    /* [118] bus 1 Maxon USART6 / 2 DXL USART3, id -> status, bus error */
-#define BOARD_BENCH_OUTPUTS                 0x77    /* [119] Six output numbers: pumps 1-3, valves 1-3; idle only */
-
-/*  Independent manual control, EBM1 v2  */
-#define BOARD_CONTROL_STATUS                0x78    /* [120] Signature/version, ready, active/fault masks, last result, stopping */
-#define BOARD_CONTROL_SET                   0x79    /* [121] device u8, value i32; mechanisms hold until STOP or heartbeat loss */
-#define BOARD_CONTROL_JOG                   0x7A    /* [122] Single Maxon: device u8, TPM i32; real-key lease */
-#define BOARD_CONTROL_DRIVE                 0x7B    /* [123] forward, left mm/s, rotate mrad/s (3 x int16); real-key lease */
-#define BOARD_CONTROL_STOP                  0x7C    /* [124] device u8: 0 all, 17-19 base */
+#define BOARD_POWER_ON_VALVES               0x19    /* [25] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
+#define BOARD_POWER_OFF_VALVES              0x1A    /* [26] [mask 0..15] Turn off valves; no data - all four */
 
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_CONTROL_STOP + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_POWER_OFF_VALVES + 1)
 
 
 #ifdef __cplusplus

@@ -51,7 +51,8 @@ static void Task(void *arg)
 	{
     /*  PREPARE ROBOT FOR THE GAME, SET IT TO THE INITIAL CONDITION  */
     
-    /* Bench/demo startup stays passive. Only an explicit command enables a motor. */
+    MaxonsStop();
+    MaxonsEnable();
 
     /*  WAITING FOR THE STARTING CORD EXTRACTION  */
     while(robot_ctrl.starting_cord == STARTING_CORD_ATTACHED)

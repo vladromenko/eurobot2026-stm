@@ -159,7 +159,6 @@ int main(void)
   ImuTask.CreateTask(1);
 #endif
   Dbg("[init] tasks created\r\n");
-  BenchTask.CreateTask(1);
   // Experimental_Task_1.CreateTask(1);
 
 

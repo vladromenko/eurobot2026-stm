@@ -43,7 +43,6 @@
 #include "stepper.h"
 #include "impeller.h"
 #include "mpu6050.h"
-#include "bench_control.h"
 
 extern uint8_t gripper_state;
 extern volatile uint8_t gripper_cmd;
@@ -223,66 +222,57 @@ static void ToggleGripper(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
-/* Same output assignment and mask bit order as lymunt-2026.
-   Both historical gripper IDs refer to the same physical vacuum outputs. */
-static void SetVacuumMask(uint8_t mask, uint8_t valves)
+/* Same output assignment and mask bit order as lymunt-2026. */
+static const uint32_t pump_outputs[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
+                                         SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
+static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
+                                          SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
+
+static void PowerVacuum(uint8_t cmd, const uint32_t outputs[4], uint8_t on, uint8_t default_mask,
+                        uint8_t* data, uint8_t data_length)
 {
-  const uint32_t pumps[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
-                             SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
-  const uint32_t valve_pins[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
-                                 SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
-  const uint32_t* pins = valves ? valve_pins : pumps;
-  uint32_t selected = 0, unselected = 0;
-  for(uint8_t i = 0; i < 4; ++i){
-    if(mask & (1U << i)) selected |= pins[i];
-    else unselected |= pins[i];
+  /*
+   *  data[0] - optional mask 0..15, bit i = outputs[i]; no data - default_mask.
+   *  Only the selected outputs change, the others keep their state.
+   *  Response: [status] - 1 accepted, 0 bad request (nothing changed).
+   */
+  struct terminal_response_s response;
+  uint8_t valid = (data_length == 0) || (data_length == 1 && data[0] <= 0x0F);
+  uint8_t mask = data_length ? data[0] : default_mask;
+  uint32_t pins = 0;
+
+  for(uint8_t i = 0; valid && i < 4; ++i)
+    if(mask & (1U << i)) pins |= outputs[i];
+  /* Touches only these loads, never the L6474 reset bits. */
+  if(valid && pins){
+    if(on) GetHwInstance()->spi_gpo->SetOutputPin(pins);
+    else GetHwInstance()->spi_gpo->ResetOutputPin(pins);
   }
-  /* Do not briefly energize unselected loads, or touch L6474 reset bits. */
-  GetHwInstance()->spi_gpo->ResetOutputPin(unselected);
-  GetHwInstance()->spi_gpo->SetOutputPin(selected);
-}
 
-static void PumpOn(uint8_t* data, uint8_t data_length)
-{
-  (void)data;
-  (void)data_length;
-  SetVacuumMask(0x07, 0);  /* Three demo pumps: PO1, PO3, PO5. */
-  struct terminal_response_s response;
-  response.cmd = BOARD_POWER_ON_PUMP;
-  response.data_length = 0;
-  Terminal.SendResponse(&response);
-}
-
-static void PumpOff(uint8_t* data, uint8_t data_length)
-{
-  (void)data;
-  (void)data_length;
-  SetVacuumMask(0, 0);
-  struct terminal_response_s response;
-  response.cmd = BOARD_POWER_OFF_PUMP;
-  response.data_length = 0;
-  Terminal.SendResponse(&response);
-}
-
-static void SetVacuum(uint8_t cmd, uint8_t valves, uint8_t* data, uint8_t data_length)
-{
-  uint8_t valid = data_length == 2 && (data[0] == 1 || data[0] == 2) && data[1] <= 0x0F;
-  if(valid) SetVacuumMask(data[1], valves);
-  struct terminal_response_s response;
   response.cmd = cmd;
   response.data[0] = valid;
   response.data_length = 1;
   Terminal.SendResponse(&response);
 }
 
-static void TogglePumps(uint8_t* data, uint8_t data_length)
+static void PumpOn(uint8_t* data, uint8_t data_length)
 {
-  SetVacuum(BOARD_TOGGLE_PUMPS, 0, data, data_length);
+  PowerVacuum(BOARD_POWER_ON_PUMP, pump_outputs, 1, 0x07, data, data_length);
 }
 
-static void ToggleValves(uint8_t* data, uint8_t data_length)
+static void PumpOff(uint8_t* data, uint8_t data_length)
 {
-  SetVacuum(BOARD_TOGGLE_VALVES, 1, data, data_length);
+  PowerVacuum(BOARD_POWER_OFF_PUMP, pump_outputs, 0, 0x0F, data, data_length);
+}
+
+static void ValvesOn(uint8_t* data, uint8_t data_length)
+{
+  PowerVacuum(BOARD_POWER_ON_VALVES, valve_outputs, 1, 0x07, data, data_length);
+}
+
+static void ValvesOff(uint8_t* data, uint8_t data_length)
+{
+  PowerVacuum(BOARD_POWER_OFF_VALVES, valve_outputs, 0, 0x0F, data, data_length);
 }
 
 
@@ -494,145 +484,6 @@ static void GetImu(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
-static void BenchReply(uint8_t cmd, uint8_t result)
-{
-  struct terminal_response_s response;
-  response.cmd = cmd;
-  response.data[0] = result;
-  response.data_length = 1;
-  Terminal.SendResponse(&response);
-}
-
-static void BenchStatusCmd(uint8_t* data, uint8_t length)
-{
-  (void)data;
-  if (length != 0) { BenchReply(BOARD_BENCH_STATUS, BENCH_INVALID); return; }
-  struct bench_state_s state;
-  BenchGetState(&state);
-  struct terminal_response_s response;
-  response.cmd = BOARD_BENCH_STATUS;
-  memcpy(response.data, "EBT1", 4);
-  response.data[4] = 4;
-  response.data[5] = state.ready;
-  response.data[6] = state.device;
-  response.data[7] = state.phase;
-  response.data[8] = state.result;
-  Word32_ToByte(&state.value, response.data + 9);
-  Word16_ToByte(&state.sequence, response.data + 13);
-  response.data_length = 15;
-  Terminal.SendResponse(&response);
-}
-
-static void BenchRunCmd(uint8_t* data, uint8_t length)
-{
-  int32_t value;
-  uint16_t duration;
-  if (length != 7) { BenchReply(BOARD_BENCH_RUN, BENCH_INVALID); return; }
-  ByteTo_Word32(data + 1, &value);
-  ByteTo_Word16(data + 5, &duration);
-  BenchReply(BOARD_BENCH_RUN, BenchSubmit(data[0], value, duration));
-}
-
-static void BenchJogCmd(uint8_t* data, uint8_t length)
-{
-  int32_t value;
-  if (length != 5) { BenchReply(BOARD_BENCH_JOG, BENCH_INVALID); return; }
-  ByteTo_Word32(data + 1, &value);
-  BenchReply(BOARD_BENCH_JOG, BenchJog(data[0], value));
-}
-
-static void BenchProbeCmd(uint8_t* data, uint8_t length)
-{
-  if (length != 2) { BenchReply(BOARD_BENCH_PROBE, BENCH_INVALID); return; }
-  struct terminal_response_s response;
-  response.cmd = BOARD_BENCH_PROBE;
-  response.data[0] = BenchProbe(data[0], data[1], &response.data[1]);
-  response.data_length = 2;
-  Terminal.SendResponse(&response);
-}
-
-static void BenchOutputsCmd(uint8_t* data, uint8_t length)
-{
-  BenchReply(BOARD_BENCH_OUTPUTS, length == 6 ? BenchSetOutputs(data) : BENCH_INVALID);
-}
-
-static void BenchHeartbeatCmd(uint8_t* data, uint8_t length)
-{
-  (void)data;
-  if (length != 0) { BenchReply(BOARD_BENCH_HEARTBEAT, BENCH_INVALID); return; }
-  BenchHeartbeat();
-  BenchReply(BOARD_BENCH_HEARTBEAT, BENCH_OK);
-}
-
-static void BenchStopCmd(uint8_t* data, uint8_t length)
-{
-  (void)data;
-  if (length != 0) { BenchReply(BOARD_BENCH_STOP, BENCH_INVALID); return; }
-  BenchStop();
-  BenchReply(BOARD_BENCH_STOP, BENCH_OK); /* scheduled, status confirms completion */
-}
-
-static void BenchReadCmd(uint8_t* data, uint8_t length)
-{
-  if (length != 1) { BenchReply(BOARD_BENCH_READ, BENCH_INVALID); return; }
-  struct terminal_response_s response;
-  int32_t value = 0, extra = 0;
-  response.cmd = BOARD_BENCH_READ;
-  response.data[0] = BenchRead(data[0], &value, &extra);
-  Word32_ToByte(&value, response.data + 1);
-  Word32_ToByte(&extra, response.data + 5);
-  response.data_length = 9;
-  Terminal.SendResponse(&response);
-}
-
-static void ControlStatusCmd(uint8_t* data, uint8_t length)
-{
-  (void)data;
-  if (length) { BenchReply(BOARD_CONTROL_STATUS, BENCH_INVALID); return; }
-  struct control_state_s state;
-  ControlGetState(&state);
-  struct terminal_response_s response;
-  response.cmd = BOARD_CONTROL_STATUS;
-  memcpy(response.data, "EBM1", 4);
-  response.data[4] = 2; response.data[5] = state.ready;
-  Word32_ToByte(&state.active, response.data + 6);
-  Word32_ToByte(&state.faults, response.data + 10);
-  response.data[14] = state.last_device; response.data[15] = state.result;
-  response.data[16] = state.stopping; response.data_length = 17;
-  Terminal.SendResponse(&response);
-}
-
-static void ControlSetCmd(uint8_t* data, uint8_t length)
-{
-  int32_t value;
-  if (length != 5) { BenchReply(BOARD_CONTROL_SET, BENCH_INVALID); return; }
-  ByteTo_Word32(data + 1, &value);
-  BenchReply(BOARD_CONTROL_SET, ControlSet(data[0], value));
-}
-
-static void ControlJogCmd(uint8_t* data, uint8_t length)
-{
-  int32_t value;
-  if (length != 5) { BenchReply(BOARD_CONTROL_JOG, BENCH_INVALID); return; }
-  ByteTo_Word32(data + 1, &value);
-  BenchReply(BOARD_CONTROL_JOG, ControlJog(data[0], value));
-}
-
-static void ControlDriveCmd(uint8_t* data, uint8_t length)
-{
-  int16_t forward, left, rotate;
-  if (length != 6) { BenchReply(BOARD_CONTROL_DRIVE, BENCH_INVALID); return; }
-  ByteTo_Word16(data, &forward); ByteTo_Word16(data + 2, &left); ByteTo_Word16(data + 4, &rotate);
-  BenchReply(BOARD_CONTROL_DRIVE, ControlDrive(forward, left, rotate));
-}
-
-static void ControlStopCmd(uint8_t* data, uint8_t length)
-{
-  if (length != 1) { BenchReply(BOARD_CONTROL_STOP, BENCH_INVALID); return; }
-  if (!data[0]) { BenchStop(); BenchReply(BOARD_CONTROL_STOP, BENCH_OK); }
-  else BenchReply(BOARD_CONTROL_STOP, ControlStop(data[0]));
-}
-
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_PING] = Ping,
                                                                                               [BOARD_AX_GET_ANGLE] = AX_GetAngle,
                                                                                               [BOARD_AX_SET_ANGLE] = AX_SetAngle,
@@ -643,8 +494,6 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GET_BATTERY_STATE] = GetBatteryState,
                                                                                               [BOARD_SET_BMS_CALIBRATION_VALUE] = Set_BMS_CalibrationValue,
                                                                                               [BOARD_TOGGLE_GRIPPER] = ToggleGripper,
-                                                                                              [BOARD_TOGGLE_PUMPS] = TogglePumps,
-                                                                                              [BOARD_TOGGLE_VALVES] = ToggleValves,
                                                                                               [BOARD_POWER_ON_PUMP] = PumpOn,
                                                                                               [BOARD_POWER_OFF_PUMP] = PumpOff,
                                                                                               [BOARD_IMPELLER_ON] = ImpellerOn,
@@ -659,19 +508,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_TOGGLE_CURSOR] = ToggleCursor,
                                                                                               [BOARD_GRIPPER_SLIDE] = SlideGripper,
                                                                                               [BOARD_GET_IMU] = GetImu,
-                                                                                              [BOARD_BENCH_STATUS] = BenchStatusCmd,
-                                                                                              [BOARD_BENCH_RUN] = BenchRunCmd,
-                                                                                              [BOARD_BENCH_HEARTBEAT] = BenchHeartbeatCmd,
-                                                                                              [BOARD_BENCH_STOP] = BenchStopCmd,
-                                                                                              [BOARD_BENCH_READ] = BenchReadCmd,
-                                                                                              [BOARD_BENCH_JOG] = BenchJogCmd,
-                                                                                              [BOARD_BENCH_PROBE] = BenchProbeCmd,
-                                                                                              [BOARD_BENCH_OUTPUTS] = BenchOutputsCmd,
-                                                                                              [BOARD_CONTROL_STATUS] = ControlStatusCmd,
-                                                                                              [BOARD_CONTROL_SET] = ControlSetCmd,
-                                                                                              [BOARD_CONTROL_JOG] = ControlJogCmd,
-                                                                                              [BOARD_CONTROL_DRIVE] = ControlDriveCmd,
-                                                                                              [BOARD_CONTROL_STOP] = ControlStopCmd
+                                                                                              [BOARD_POWER_ON_VALVES] = ValvesOn,
+                                                                                              [BOARD_POWER_OFF_VALVES] = ValvesOff
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

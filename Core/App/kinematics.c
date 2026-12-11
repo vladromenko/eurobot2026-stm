@@ -66,8 +66,7 @@ static void MatrixInit(void)
 	ticks_to_m = (2*PI*WHEEL_RADIUS_m)/GEAR_RATIO/ENCODER_TICKS_PER_TURN;
 	
 
-	/* MatrixInit is called by both OdometryTask and BenchTask. Assign the
-	 * geometry directly: repeated initialization must not multiply it again. */
+	/* Assign the geometry directly: repeated initialization must not multiply it again. */
 	direct_matrix[2] = direct_matrix[5] = direct_matrix[8] = DIST_CENTER_TO_WHEEL_m;
 	inverse_matrix[6] = inverse_matrix[7] = inverse_matrix[8] = 0.3333333f / DIST_CENTER_TO_WHEEL_m;
 
