@@ -140,7 +140,7 @@ static uint8_t SlideGripper(const struct hw_instance_s* hw, int32_t distance_mm)
     return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)angle);
 }
 
-/* Start positions: cursor vertical, pinion at the start of the rack, the vertical zero is the power-on position */
+/* Initialize the disabled stepper only. Position zero is the power-on position. */
 static void InitPositions(const struct hw_instance_s* hw)
 {
     hw->stepper->Init(STEPPER_MOTOR_1);
@@ -148,13 +148,7 @@ static void InitPositions(const struct hw_instance_s* hw)
     hw->stepper->SetZeroPosisition(STEPPER_MOTOR_1);
     hw->stepper->Disable(STEPPER_MOTOR_1);
 
-    StartDynamixel(hw, GRIPPER_CURSOR, CURSOR_SPEED);
-    hw->dynamixel_ax->SetAngle(hw->bus_devices[GRIPPER_CURSOR].usart, hw->bus_devices[GRIPPER_CURSOR].id, CURSOR_VERT_ANGLE);
-    vTaskDelay(100);
-
-    StartDynamixel(hw, GRIPPER_PINION, PINION_SPEED);
-    hw->dynamixel_ax->SetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, PINION_START_ANGLE);
-    vTaskDelay(100);
+    /* No torque enable or goal position is sent at startup. */
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)
@@ -183,8 +177,6 @@ static void Task(void *arg)
   const struct hw_instance_s* hw = GetHwInstance();
   vTaskDelay(50);
 
-  hw->dynamixel_ax->TorqueEnable(hw->bus_devices[GRIPPER_TOP].usart, hw->bus_devices[GRIPPER_TOP].id);
-	hw->dynamixel_ax->TorqueEnable(hw->bus_devices[GRIPPER_BOTTOM].usart, hw->bus_devices[GRIPPER_BOTTOM].id);
   InitPositions(hw);
 
 	while(1)

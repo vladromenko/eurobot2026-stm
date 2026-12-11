@@ -33,10 +33,10 @@
 
 static uint8_t Ping(USART_TypeDef* usart, uint8_t maxon_id)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   DynamixelMaster.Ping(usart,maxon_id, &response);
   while(response.is_data_ready==0) taskYIELD();
-  return response.bus_error;
+  return response.bus_error || response.device_error || response.data_length != 0;
 }
     
 static void Set_ID(USART_TypeDef* usart, uint8_t current_id, uint8_t new_id)
@@ -54,15 +54,17 @@ static void SetRange_TPM(USART_TypeDef* usart, uint8_t maxon_id, uint32_t tpm_bo
 
 static uint8_t GetRange_TPM(USART_TypeDef* usart, uint8_t maxon_id, uint32_t* tpm_bottom, uint32_t* tpm_top)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   
   DynamixelMaster.Read(usart,maxon_id,MAXON_RangeTPM,8,&response);
 
   while(response.is_data_ready==0) taskYIELD();
+  if(response.bus_error || response.device_error || response.data_length != 8)
+    return 1;
   ByteTo_Word32(response.data,tpm_bottom);
   ByteTo_Word32(response.data+4,tpm_top);
 
-  return response.bus_error;
+  return 0;
 }
 
 static void Set_TPM(USART_TypeDef* usart, uint8_t maxon_id, int32_t tpm)
@@ -74,13 +76,15 @@ static void Set_TPM(USART_TypeDef* usart, uint8_t maxon_id, int32_t tpm)
 
 static uint8_t Get_TPM(USART_TypeDef* usart, uint8_t maxon_id, int32_t* tpm)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   
   DynamixelMaster.Read(usart,maxon_id,MAXON_TPM,4,&response);
   while(response.is_data_ready==0) taskYIELD();
+  if(response.bus_error || response.device_error || response.data_length != 4)
+    return 1;
   ByteTo_Word32(response.data,tpm);
 
-  return response.bus_error;
+  return 0;
 }
 
 static void SetTotalTicks(USART_TypeDef* usart, uint8_t maxon_id, int32_t ticks)
@@ -92,13 +96,15 @@ static void SetTotalTicks(USART_TypeDef* usart, uint8_t maxon_id, int32_t ticks)
 
 static uint8_t GetTotalTicks(USART_TypeDef* usart, uint8_t maxon_id, int32_t* ticks)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   
   DynamixelMaster.Read(usart,maxon_id,MAXON_TotalTicks,4,&response);
   while(response.is_data_ready==0) taskYIELD();
+  if(response.bus_error || response.device_error || response.data_length != 4)
+    return 1;
   ByteTo_Word32(response.data,ticks);
 
-  return response.bus_error;
+  return 0;
 }
 
 static void Enable(USART_TypeDef* usart, uint8_t maxon_id)

@@ -28,7 +28,8 @@
 #include "maxon.h" 
 #include "stepper.h" 
 #include "rc_servo.h" 
-#include "byte2word.h" 
+#include "byte2word.h"
+#include "pwm.h"
 
 #include "dynamixel_master.h"
 #include "dynamixel_ax.h" 
@@ -82,9 +83,7 @@ int main(void)
 
 	I2C1_Init();
 	I2C2_Init();
-	/* PCA9685 for the grail servos: I2C2, 50 Hz, 500..2500 us over 180 degrees.
-	   The status is kept for debugging, an error does not block FreeRTOS. */
-	PCA9685_InitStatus = PCA9685.Init(0x40, 50.0f, 500, 2500, 180);
+	/* Cup servos use PWM5/6. Do not initialize unused PCA9685 outputs. */
 
 	SPI1_Board_HW_Init();
 	hw->spi_gpo->ResetOutputPin(SPI_GPO_ALL);
@@ -104,8 +103,13 @@ int main(void)
 	TIM1_Steppers_PWM_Init();
 	TIM4_PWM_Group1234_Init();
 	TIM5_PWM_Group5678_Init();
-	Impeller.Init(); // RC_Servo 8 at 50 Hz, TIM5 timing unchanged
-	TIM8_WS2812B_Init();
+	Impeller.Init(); /* PWM8 / TIM9, duty 0 at startup. */
+	PWM.SetGroupFrequency(PWM_GROUP_5678, 50);
+  /* No servo pulses until an explicit command. */
+  PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
+  PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
+
+  TIM8_WS2812B_Init();
 	TIM14_USARTx_TimeoutInit();
 	Dbg("[init] timers ok\r\n");
 
@@ -139,6 +143,7 @@ int main(void)
   /*  Creating tasks  */
 #if EUROBOT_MECHANISM_ONLY
   TerminalTask.CreateTask(1);
+  ImpellerTask.CreateTask(1);
   GrailGripperTask.CreateTask(1);
 #else
 	ButtonsPollTask.CreateTask(3);
@@ -154,6 +159,7 @@ int main(void)
   ImuTask.CreateTask(1);
 #endif
   Dbg("[init] tasks created\r\n");
+  BenchTask.CreateTask(1);
   // Experimental_Task_1.CreateTask(1);
 
 

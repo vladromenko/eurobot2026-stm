@@ -33,10 +33,10 @@
 
 static uint8_t Ping(USART_TypeDef* usart, uint8_t servo_id)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   DynamixelMaster.Ping(usart,servo_id,&response);
   while(response.is_data_ready==0) taskYIELD();
-  return response.bus_error;
+  return response.bus_error || response.device_error || response.data_length != 0;
 }
 
 static void Set_ID(USART_TypeDef* usart, uint8_t current_id, uint8_t new_id)
@@ -64,16 +64,19 @@ static void SetAngle(USART_TypeDef* usart, uint8_t servo_id, uint16_t angle)
 
 static uint8_t GetAngle(USART_TypeDef* usart, uint8_t servo_id, uint16_t* angle)
 {
-  struct dynamixel_master_response_s response;
-  uint32_t temp;
+  struct dynamixel_master_response_s response = {0};
+  uint16_t temp;
   
   DynamixelMaster.Read(usart,servo_id,AX_PresentPosition,2,&response);
   while(response.is_data_ready==0) taskYIELD();
+  if(response.bus_error || response.device_error || response.data_length != 2)
+    return 1;
     
   ByteTo_Word16(response.data,&temp);
+  if(temp > 1023) return 1;
   *angle = (temp*300)/1023;
 
-  return response.bus_error;
+  return 0;
 }
 
 static void SetWheelMode(USART_TypeDef* usart, uint8_t servo_id)
@@ -97,20 +100,23 @@ static void SetMovingSpeed(USART_TypeDef* usart, uint8_t servo_id, int16_t speed
 
 static uint8_t GetPresentLoad(USART_TypeDef* usart, uint8_t servo_id, int16_t* load)
 {
-  struct dynamixel_master_response_s response;
+  struct dynamixel_master_response_s response = {0};
   int16_t temp;
   
   DynamixelMaster.Read(usart,servo_id,AX_PresentLoad,2,&response);
   while(response.is_data_ready==0) taskYIELD();
+  if(response.bus_error || response.device_error || response.data_length != 2)
+    return 1;
     
   ByteTo_Word16(response.data,&temp);
+  if(temp < 0 || temp > 2047) return 1;
 
   if(temp>1023)
     temp = 1024 - temp;
 
   *load = temp;
 
-  return response.bus_error;
+  return 0;
 }
 
 static void Enable_LED(USART_TypeDef* usart, uint8_t servo_id)

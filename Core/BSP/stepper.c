@@ -102,13 +102,14 @@ void StepperMotor_3_Init(void)
 	temp = L6474_OVERCURRENT_MASK|L6474_THERMAL_SHUTDOWN_MASK|L6474_THERMAL_WARNING_MASK|L6474_WRONG_COMMAND_MASK;
 	L6474H.SetParam(STEPPER_MOTOR_3, L6474_ALARM_EN, temp, L6474_ALARM_EN_LENGTH);
 		
+	/* Cup on Output 3: retain the previous Output 2 driver profile. */
 	temp = (0x0A<<L6474_TOFF_POS)|(0x00<<L6474_POW_SR_POS)
 					|(0x01<<L6474_OC_SD_POS)|(0x00<<L6474_EN_TQREG_POS)
 					|(0x00<<L6474_EXT_CLK_POS)|(0x03<<L6474_OSC_SEL_POS);
 	L6474H.SetParam(STEPPER_MOTOR_3, L6474_CONFIG, temp, L6474_CONFIG_LENGTH);
 		
 	L6474H.SetStepMode(STEPPER_MOTOR_3, L6474_STEP_MODE_16);
-	L6474H.SetCurrentLimit_mA(STEPPER_MOTOR_3, 800);
+	L6474H.SetCurrentLimit_mA(STEPPER_MOTOR_3, 1100);
 		
     L6474H.SetDirection(STEPPER_MOTOR_3, DIRECTION_FORWARD);
 }
@@ -121,20 +122,24 @@ void StepperMotor_4_Init(void)
 	L6474H.HardReset(STEPPER_MOTOR_4);
 		
 	/*	Set L6474 parameters	*/
-	temp = L6474_OVERCURRENT_MASK|L6474_THERMAL_SHUTDOWN_MASK|L6474_THERMAL_WARNING_MASK|L6474_WRONG_COMMAND_MASK;
+	// temp = L6474_OVERCURRENT_MASK|L6474_THERMAL_SHUTDOWN_MASK|L6474_THERMAL_WARNING_MASK|L6474_WRONG_COMMAND_MASK;
+	temp = L6474_OVERCURRENT_MASK|L6474_THERMAL_SHUTDOWN_MASK;
 	L6474H.SetParam(STEPPER_MOTOR_4, L6474_ALARM_EN, temp, L6474_ALARM_EN_LENGTH);
 		
-	temp = (0x0A<<L6474_TOFF_POS)|(0x00<<L6474_POW_SR_POS)
-					|(0x01<<L6474_OC_SD_POS)|(0x00<<L6474_EN_TQREG_POS)
+	temp = (0x1F<<L6474_TOFF_POS)|(0x00<<L6474_POW_SR_POS)
+					|(0x00<<L6474_OC_SD_POS)|(0x00<<L6474_EN_TQREG_POS)
 					|(0x00<<L6474_EXT_CLK_POS)|(0x03<<L6474_OSC_SEL_POS);
 	L6474H.SetParam(STEPPER_MOTOR_4, L6474_CONFIG, temp, L6474_CONFIG_LENGTH);
+
+	temp = 0x1F<<L6474_TOFF_MIN_POS;
+	L6474H.SetParam(STEPPER_MOTOR_4, L6474_TOFF_MIN, temp, L6474_TOFF_MIN_LENGTH);
 		
-	L6474H.SetStepMode(STEPPER_MOTOR_4, L6474_STEP_MODE_16);
-	L6474H.SetCurrentLimit_mA(STEPPER_MOTOR_4, 800);
+	/* Pump lift on Output 4: retain the previous Output 1 driver profile. */
+	L6474H.SetStepMode(STEPPER_MOTOR_4, L6474_FULL_STEP);
+	L6474H.SetCurrentLimit_mA(STEPPER_MOTOR_4, 1100);
 		
     L6474H.SetDirection(STEPPER_MOTOR_4, DIRECTION_FORWARD);
 }
-
 
 struct speed_s{
 	uint32_t div;
@@ -427,7 +432,7 @@ static void StepToPosisition(enum l6474h_motor_s m_index, int32_t position, uint
 	TIM1_Unlock(primask);
 }
 
-/*	The gripper vertical (Stepper 1) and the grail lift (Stepper 2) never move at the same time:
+/*	The gripper vertical (Stepper 4) and the grail lift (Stepper 3) never move at the same time:
 	a task takes the lock before a move and gives it back after it.	*/
 static volatile int8_t lock_owner = -1;
 

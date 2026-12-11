@@ -22,15 +22,12 @@
 #define	STRATEGY_BTN_GPIO12_PE5				    GPIO23_PE5
 #define	MAXON_ENABLE_BTN_GPIO11_PE2				GPIO21_PE2
 
-/*  Impeller: speed signal PWM8/PA3 (RC_Servo 8), button (open-drain to GND) on GPIO5/PA8  */
-#define	IMPELLER_SPEED_RC_SERVO			RC_SERVO_8
-#define	IMPELLER_SPEED_GPIO_PORT		GPIOA
-#define	IMPELLER_SPEED_PWM8_PA3			PWM8_PA3
-#define	IMPELLER_BTN_GPIO_PORT			GPIOA
-#define	IMPELLER_BTN_GPIO5_PA8			GPIO5_PA8
+/* Impeller from lymunt-2026: direct 1 kHz PWM, PA3 / TIM9 CH2. */
+#define IMPELLER_SPEED_GPIO_PORT        GPIOA
+#define IMPELLER_SPEED_PWM8_PA3         PWM8_PA3
 
-/*  Grail lift bottom switch on Stepper 2, normally closed to GND (internal pull-up, high = pressed):
-    homing at startup, stops moving down  */
+/* Reserved cup limit-switch input, currently unused: no switch is installed.
+   Cup homing, input checks and lower position limit are disabled in grail_gripper_task.c. */
 #define	GRAIL_BOTTOM_SWITCH_GPIO_PORT		GPIOD
 #define	GRAIL_BOTTOM_SWITCH_GPIO8_PD0		GPIO8_PD0
 
