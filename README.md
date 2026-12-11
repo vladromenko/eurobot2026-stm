@@ -23,11 +23,13 @@
 | **G / F** | Захват гриппера: цикл / закрыть |
 | **P / O**, **N / Z** | Насосы 1–3 вкл / выкл, клапаны 1–3 вкл / выкл |
 | **5** | IMU |
+| **6 / 7**, **8**, **9** | Магазин − / + шаг (`--magazine-step`, 10°), прочитать угол, снять момент |
 | **I**, **B**, **V**, **C / R** | Пинг, батарея, скорость с энкодеров, координаты / сброс |
 | **X / Esc** | Выход (нулевая скорость, импеллер выключается) |
 
 Одна команда без пульта: `./start.sh --impeller on|off|status`,
-`./start.sh --impeller on --impeller-duty 60`, `./start.sh --pump-mask 7 --valve-mask 0`.
+`./start.sh --impeller on --impeller-duty 60`, `./start.sh --pump-mask 7 --valve-mask 0`,
+`./start.sh --magazine 150` (угол 0–300°), `./start.sh --magazine status`, `./start.sh --magazine release`.
 
 Подключение: TX адаптера → RX платы (PA10), RX → TX (PA9), общая GND, уровни 3,3 В.
 Если нет прав на ttyUSB: `sudo usermod -aG dialout "$USER"`, затем новое SSH-подключение.
@@ -57,6 +59,7 @@ python3 tools/test_stop_all.py
 python3 tools/test_dynamixel.py
 python3 tools/test_cup_pwm.py
 python3 tools/test_impeller.py
+python3 tools/test_gun.py
 python3 tools/test_vacuum.py
 ```
 
@@ -161,6 +164,23 @@ cmake --build --preset debug --target flash
 затем 7 × float32 little-endian: ax, ay, az (g), gx, gy, gz (°/с), температура (°C),
 затем int8 — последний код ошибки I2C и адрес, который ответил (0 — никто). Графики: `tools/imu_plot.py`. В пульте — клавиша `5`. Обмен по I2C1 и I2C2 — общий
 драйвер [i2c_master.c](Core/BSP/i2c_master.c).
+
+### Пушка: импеллер и магазин
+
+Задача `GunTask` ([gun_task.c](Core/OS_Tasks/gun_task.c), период 10 мс) обновляет ШИМ импеллера
+(PWM8/PA3, 1 кГц) и ведёт магазин — Dynamixel ID 8 на USART3, абсолютный угол 0–300°.
+Ход магазина не блокирует импеллер: угол задаётся один раз и опрашивается каждые 50 мс.
+
+| Команда | Код | Данные | Ответ |
+|---|---|---|---|
+| `BOARD_IMPELLER_ON` / `OFF` / `GET_STATE` / `SET_DUTY` | `0x0D`–`0x10` | см. [docs/USAGE_RU.md](docs/USAGE_RU.md#импеллер-турбинка) | `[status, state, заполнение %, заданное %]` |
+| `BOARD_MAGAZINE_SET_ANGLE` | `0x1B` | uint16: угол, ° (0–300) | после хода: `0x01` — дошёл (±3°), `0x00` — таймаут 4 с, ошибка шины, занят или угол > 300 |
+| `BOARD_MAGAZINE_GET_ANGLE` | `0x1C` | — | `[ошибка шины (0 — ок), угол uint16]` |
+| `BOARD_MAGAZINE_RELEASE` | `0x1D` | — | `0x01`, момент снят |
+
+Скорость поворота 150 (из 1023). После хода момент остаётся включённым — магазин держит угол
+до `RELEASE` или общей остановки. Диапазон 0–300° программный, механические пределы магазина
+не проверены. Проверка логики без платы: `python3 tools/test_gun.py`.
 
 ### Гриппер (перенесено с lymunt-2026)
 

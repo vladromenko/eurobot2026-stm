@@ -61,8 +61,13 @@
 #define BOARD_POWER_ON_VALVES               0x19    /* [25] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
 #define BOARD_POWER_OFF_VALVES              0x1A    /* [26] [mask 0..15] Turn off valves; no data - all four */
 
+/*  Gun: the impeller is 0x0D..0x10, the ball magazine is Dynamixel ID 8 (gun_task.c)  */
+#define BOARD_MAGAZINE_SET_ANGLE            0x1B    /* [27] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
+#define BOARD_MAGAZINE_GET_ANGLE            0x1C    /* [28] Read the magazine: status (0 ok), angle deg (uint16) */
+#define BOARD_MAGAZINE_RELEASE              0x1D    /* [29] Magazine torque off */
+
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_POWER_OFF_VALVES + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_MAGAZINE_RELEASE + 1)
 
 
 #ifdef __cplusplus

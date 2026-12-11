@@ -3,13 +3,18 @@
 # Usage: ./start.sh [/dev/PORT] [teleop.py options...]; the USB-UART adapter is found automatically.
 #   ./start.sh                                   keyboard control (W/A/S/D/Q/E base, M arm, T/Y impeller on/off,
 #                                                </> its PWM duty -/+5 %, 1/2 grail grippers, 3/4 grail lift up/down,
-#                                                U/J gripper height, H cursor, K/L rack, P/O pumps, N/Z valves, 5 IMU)
+#                                                U/J gripper height, H cursor, K/L rack, P/O pumps, N/Z valves, 5 IMU,
+#                                                6/7 magazine -/+ step, 8 its angle, 9 its torque off)
 #   ./start.sh --impeller on                     one impeller command and exit (duty set in the firmware, 75 % after reset)
 #   ./start.sh --impeller on --impeller-duty 60  duty 60 % on PWM8
 #   ./start.sh --impeller off
 #   ./start.sh --impeller status                 state and duty read from the board
 #   ./start.sh --impeller-duty 60                set the duty only, the impeller is not turned on or off
 #   ./start.sh --pump-mask 7 --valve-mask 0      leave exactly these pumps / valves on and exit
+#   ./start.sh --magazine 150                    one magazine command and exit: turn to 150 deg (0..300), answers after the move
+#   ./start.sh --magazine status                 magazine angle read from the Dynamixel
+#   ./start.sh --magazine release                magazine torque off
+#   ./start.sh --magazine-step 20                keyboard control with 6/7 turning the magazine by 20 deg
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

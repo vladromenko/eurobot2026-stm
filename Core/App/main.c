@@ -143,7 +143,7 @@ int main(void)
   /*  Creating tasks  */
 #if EUROBOT_MECHANISM_ONLY
   TerminalTask.CreateTask(1);
-  ImpellerTask.CreateTask(1);
+  GunTask.CreateTask(1);
   GrailGripperTask.CreateTask(1);
 #else
 	ButtonsPollTask.CreateTask(3);
@@ -154,7 +154,7 @@ int main(void)
   // DemoTask.CreateTask(3);
 
   GripperTask.CreateTask(1);
-  ImpellerTask.CreateTask(1);
+  GunTask.CreateTask(1);
   GrailGripperTask.CreateTask(1);
   ImuTask.CreateTask(1);
 #endif

@@ -56,6 +56,9 @@ extern volatile uint8_t grail_lift_cmd;
 extern volatile uint8_t grail_lift_step;
 extern volatile uint8_t grail_lift_status;
 extern volatile uint8_t grail_lift_ready;
+extern volatile uint8_t magazine_cmd;
+extern volatile uint8_t magazine_cmd_status;
+extern volatile uint16_t magazine_target;
 
 
 static void Ping(uint8_t* data, uint8_t data_length)
@@ -449,6 +452,70 @@ static void SlideGripper(uint8_t* data, uint8_t data_length)
   RunGripperCmd(BOARD_GRIPPER_SLIDE, (data_length >= 4) ? GRIPPER_CMD_SLIDE : GRIPPER_CMD_NONE, 2000);
 }
 
+/* Runs one gun_task magazine request and waits for it. Response: 1 - done, 0 - failed, timeout or busy */
+static void RunMagazineCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
+{
+  uint8_t status = 0;
+
+  if(cmd != MAGAZINE_CMD_NONE && magazine_cmd == MAGAZINE_CMD_NONE){
+    magazine_cmd = cmd;
+
+    TickType_t start_time = xTaskGetTickCount();
+    while(magazine_cmd != MAGAZINE_CMD_NONE && (xTaskGetTickCount() - start_time) < pdMS_TO_TICKS(timeout_ms)){
+      vTaskDelay(10);
+    }
+    if(magazine_cmd == MAGAZINE_CMD_NONE){
+      status = magazine_cmd_status;
+    }
+  }
+
+  struct terminal_response_s terminal_response;
+  terminal_response.cmd = terminal_cmd;
+  terminal_response.data[0] = status;
+  terminal_response.data_length = 1;
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void MagazineSetAngle(uint8_t* data, uint8_t data_length)
+{
+  /*  data[0..1] - angle, deg (uint16, 0..300)  */
+  uint16_t angle = 0;
+  uint8_t valid = 0;
+
+  if(data_length >= 2){
+    ByteTo_Word16(data, &angle);
+    valid = (angle <= MAGAZINE_MAX_ANGLE);
+  }
+  if(valid && magazine_cmd == MAGAZINE_CMD_NONE)
+    magazine_target = angle;
+  RunMagazineCmd(BOARD_MAGAZINE_SET_ANGLE, valid ? MAGAZINE_CMD_MOVE : MAGAZINE_CMD_NONE, 4500);
+}
+
+static void MagazineGetAngle(uint8_t* data, uint8_t data_length)
+{
+  /*  Response: [bus error (0 - ok), angle deg (uint16)], read directly like AX_GetAngle  */
+  const struct hw_instance_s* hw = GetHwInstance();
+  const struct bus_device_s* d = &hw->bus_devices[DXL_MAGAZINE];
+  uint16_t angle = 0;
+  struct terminal_response_s terminal_response;
+
+  (void)data;
+  (void)data_length;
+
+  terminal_response.cmd = BOARD_MAGAZINE_GET_ANGLE;
+  terminal_response.data[0] = hw->dynamixel_ax->GetAngle(d->usart, d->id, &angle);
+  Word16_ToByte(&angle, &terminal_response.data[1]);
+  terminal_response.data_length = 3;
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void MagazineRelease(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  RunMagazineCmd(BOARD_MAGAZINE_RELEASE, MAGAZINE_CMD_RELEASE, 500);
+}
+
 static void GetImu(uint8_t* data, uint8_t data_length)
 {
   /*
@@ -509,7 +576,10 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GRIPPER_SLIDE] = SlideGripper,
                                                                                               [BOARD_GET_IMU] = GetImu,
                                                                                               [BOARD_POWER_ON_VALVES] = ValvesOn,
-                                                                                              [BOARD_POWER_OFF_VALVES] = ValvesOff
+                                                                                              [BOARD_POWER_OFF_VALVES] = ValvesOff,
+                                                                                              [BOARD_MAGAZINE_SET_ANGLE] = MagazineSetAngle,
+                                                                                              [BOARD_MAGAZINE_GET_ANGLE] = MagazineGetAngle,
+                                                                                              [BOARD_MAGAZINE_RELEASE] = MagazineRelease
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

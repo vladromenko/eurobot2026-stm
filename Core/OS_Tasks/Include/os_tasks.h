@@ -45,7 +45,7 @@ extern const struct os_task_base_s GameTask;
 extern const struct os_task_base_s OdometryTask;
 extern const struct os_task_base_s TerminalTask;
 extern const struct os_task_base_s GripperTask;
-extern const struct os_task_base_s ImpellerTask;
+extern const struct os_task_base_s GunTask;
 extern const struct os_task_base_s GrailGripperTask;
 extern const struct os_task_base_s ImuTask;
 
@@ -65,6 +65,12 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_VERTICAL        2
 #define GRIPPER_CMD_CURSOR          3
 #define GRIPPER_CMD_SLIDE           4
+
+/* magazine_cmd values (gun_task.c) */
+#define MAGAZINE_CMD_NONE           0
+#define MAGAZINE_CMD_MOVE           1
+#define MAGAZINE_CMD_RELEASE        2
+#define MAGAZINE_MAX_ANGLE          300
 
 void Dbg(const char* s);
 

@@ -30,12 +30,18 @@ BOARD_GRIPPER_SLIDE = 0x17
 BOARD_GET_IMU = 0x18
 BOARD_POWER_ON_VALVES = 0x19
 BOARD_POWER_OFF_VALVES = 0x1A
+BOARD_MAGAZINE_SET_ANGLE = 0x1B
+BOARD_MAGAZINE_GET_ANGLE = 0x1C
+BOARD_MAGAZINE_RELEASE = 0x1D
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
 # The firmware answers after the move: vertical gives up after 4 s, cursor and rack after 1.5 s.
 GRIPPER_TIMEOUT = 6.0
 GRIPPER_MAX_MM = 255
+# The firmware answers the magazine move after it, it gives up after 4 s.
+MAGAZINE_TIMEOUT = 5.0
+MAGAZINE_MAX_ANGLE = 300
 # Pinion range 0..300 deg from 148 deg at 3.979 deg/mm
 RACK_MIN_MM, RACK_MAX_MM = -37, 38
 
@@ -67,6 +73,7 @@ HELP = [
     'T / Y      импеллер вкл / выкл     < / >     скважность импеллера -/+ 5 %',
     '/          состояние импеллера',
     '1 / 2      захват / полка грааля   3 / 4      лифт грааля вверх / вниз',
+    '6 / 7      магазин -/+ шаг         8 / 9      магазин: угол / снять момент',
     'X, Esc     выход (нулевая скорость; импеллер выключается, если включён)',
 ]
 
@@ -190,6 +197,32 @@ class Robot:
         ax, ay, az, gx, gy, gz, temp = struct.unpack('<7f', data[1:29])
         return (f'a=({ax:+.2f} {ay:+.2f} {az:+.2f}) g  '
                 f'w=({gx:+.1f} {gy:+.1f} {gz:+.1f}) °/с  {temp:.1f} °C')
+
+    def magazine_angle(self):
+        data = self.request(BOARD_MAGAZINE_GET_ANGLE)
+        if len(data) != 3 or data[0]:
+            raise RuntimeError('магазин не отвечает')
+        return struct.unpack('<H', data[1:3])[0]
+
+    def magazine_set(self, angle):
+        timeout, self.timeout = self.timeout, MAGAZINE_TIMEOUT
+        try:
+            data = self.request(BOARD_MAGAZINE_SET_ANGLE, struct.pack('<H', angle))
+        finally:
+            self.timeout = timeout
+        if data != b'\x01':
+            raise RuntimeError(f'магазин не дошёл до {angle}° (таймаут, ошибка шины или занят)')
+        return f'{angle}°'
+
+    def magazine_release(self):
+        if self.request(BOARD_MAGAZINE_RELEASE) != b'\x01':
+            raise RuntimeError('магазин: момент не снят')
+        return 'момент снят'
+
+    def magazine_step(self, step):
+        """Relative move from the measured angle, clamped to 0..300 deg."""
+        angle = min(max(self.magazine_angle() + step, 0), MAGAZINE_MAX_ANGLE)
+        return self.magazine_set(angle)
 
     def grail_toggle(self, command):
         data = self.request(command)
@@ -390,6 +423,13 @@ class Teleop:
             if self.call('курсор ' + ('горизонтально' if horizontal else 'вертикально'),
                          lambda: self.robot.gripper_move(BOARD_TOGGLE_CURSOR, bytes([1 if horizontal else 0]), 'курсор')):
                 self.cursor_horizontal = horizontal
+        elif char in '67':
+            step = self.args.magazine_step if char == '7' else -self.args.magazine_step
+            self.call(f'магазин {step:+d}°', lambda: self.robot.magazine_step(step))
+        elif char == '8':
+            self.call('магазин', lambda: f'{self.robot.magazine_angle()}°')
+        elif char == '9':
+            self.call('магазин', self.robot.magazine_release)
         elif char in 'kl':
             rack = min(max(self.rack_mm + (self.args.rack_step if char == 'l' else -self.args.rack_step), RACK_MIN_MM), RACK_MAX_MM)
             if self.call(f'рейка {rack:+d} мм',
@@ -491,6 +531,10 @@ def main():
     parser.add_argument('--gripper-step', type=int, default=10, help='ход гриппера на клавишу U/J, мм (1..255)')
     parser.add_argument('--rack-step', type=int, default=5, help='ход по рейке на клавишу K/L, мм')
     parser.add_argument('--grail-step', type=int, default=10, help='ход лифта грааля на клавишу 3/4, мм (1..255)')
+    parser.add_argument('--magazine-step', type=int, default=10, help='поворот магазина на клавишу 6/7, градусы (1..300)')
+    parser.add_argument('--magazine', metavar='0..300|status|release',
+                        help='одна команда магазину и выход: угол в градусах, status — прочитать угол, '
+                             'release — снять момент')
     parser.add_argument('--impeller', choices=('on', 'off', 'status'),
                         help='отправить одну команду импеллеру и выйти, без клавиатурного управления')
     parser.add_argument('--impeller-duty', '--impeller-speed', dest='impeller_duty', type=int,
@@ -521,6 +565,11 @@ def main():
         parser.error('--impeller-duty должна быть 0..100')
     if not 0 < args.gripper_step <= 255 or args.rack_step <= 0:
         parser.error('--gripper-step должен быть 1..255 мм, --rack-step > 0')
+    if not 0 < args.magazine_step <= MAGAZINE_MAX_ANGLE:
+        parser.error('--magazine-step должен быть 1..300 градусов')
+    if args.magazine is not None and args.magazine not in ('status', 'release'):
+        if not args.magazine.isdigit() or int(args.magazine) > MAGAZINE_MAX_ANGLE:
+            parser.error('--magazine: угол 0..300 градусов, status или release')
     if not 0 < args.grail_step <= 255:
         parser.error('--grail-step должен быть 1..255 мм')
     if min(args.linear, args.angular, args.linear_step, args.angular_step, args.timeout) <= 0:
@@ -537,6 +586,15 @@ def main():
                 if mask is not None:
                     robot.vacuum_mask(on_cmd, off_cmd, mask)
                     print(f'OK: {title}, маска {mask:#x}')
+            return
+        if args.magazine is not None:
+            robot = Robot(port, args.timeout)
+            if args.magazine == 'status':
+                print(f'OK: магазин {robot.magazine_angle()}°')
+            elif args.magazine == 'release':
+                print('OK: магазин ' + robot.magazine_release())
+            else:
+                print('OK: магазин ' + robot.magazine_set(int(args.magazine)))
             return
         if args.impeller or args.impeller_duty is not None:
             impeller_once(Robot(port, args.timeout), args)
