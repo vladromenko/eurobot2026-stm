@@ -2,6 +2,7 @@
 """Real-time plots of the MPU-6050 data polled over USART1 with BOARD_GET_IMU (0x18).
 
 Usage: .venv/bin/python3 tools/imu_plot.py [--port /dev/PORT] [--rate 10] [--window 10] [--csv imu.csv]
+Without a display (plain ssh) it only records: .venv/bin/python3 tools/imu_plot.py --csv imu.csv
 Needs pyserial and matplotlib: .venv/bin/python3 -m pip install pyserial matplotlib
 """
 import argparse
@@ -106,6 +107,7 @@ def main():
     parser.add_argument('--rate', type=float, default=10, help='частота опроса, Гц (датчик обновляется на 100 Гц)')
     parser.add_argument('--window', type=float, default=10, help='ширина окна графика, с')
     parser.add_argument('--csv', help='сохранять выборки в CSV: t, ax, ay, az, gx, gy, gz, temp')
+    parser.add_argument('--no-plot', action='store_true', help='без окна: только запись в --csv до Ctrl+C')
     args = parser.parse_args()
     if not 0 < args.rate <= 200 or args.window <= 0:
         parser.error('--rate должна быть 0..200 Гц, --window > 0')
@@ -116,6 +118,11 @@ def main():
         from matplotlib.animation import FuncAnimation
     except ImportError as error:
         raise RuntimeError(f'{error}. Установите: .venv/bin/python3 -m pip install pyserial matplotlib')
+    # Over plain ssh there is no display: matplotlib falls back to a file backend and show() returns at once
+    headless = args.no_plot or plt.get_backend().lower() in ('agg', 'pdf', 'ps', 'svg', 'pgf', 'cairo', 'template')
+    if headless and not args.csv:
+        raise RuntimeError('нет экрана для графиков (обычный ssh). Варианты: ssh -X и запуск снова, '
+                           'или запись без окна: tools/imu_plot.py --csv imu.csv (Ctrl+C — стоп)')
 
     port_name = args.port or find_port(list_ports)
     print(f'Порт: {port_name}')
@@ -129,6 +136,25 @@ def main():
         port.reset_input_buffer()
         reader = ImuReader(Robot(port, args.timeout), args.rate, args.window, csv_file)
         reader.start()
+
+        if headless:
+            print(f'Без окна: запись в {args.csv}, Ctrl+C — стоп')
+            try:
+                while True:
+                    time.sleep(1)
+                    t, values = reader.snapshot()
+                    last = ('a=({:+.2f} {:+.2f} {:+.2f}) g  w=({:+.1f} {:+.1f} {:+.1f}) °/с  {:.1f} °C'
+                            .format(*[v[-1] for v in values]) if t else 'нет данных')
+                    print(f'{last}   выборок {reader.samples}, не готов {reader.not_ready}, ошибок {reader.errors}'
+                          + (f' ({reader.last_error})' if reader.last_error else '') + reader.diag, flush=True)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                reader.stop_event.set()
+                reader.join(timeout=1)
+                csv_file.close()
+            print(f'Записано выборок: {reader.samples} в {args.csv}')
+            return
 
         fig, (ax_acc, ax_gyro, ax_temp) = plt.subplots(3, 1, sharex=True, figsize=(10, 8))
         fig.canvas.manager.set_window_title('MPU-6050')
