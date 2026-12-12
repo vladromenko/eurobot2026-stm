@@ -39,8 +39,8 @@
 #define BOARD_SET_BMS_CALIBRATION_VALUE     0x09    /* [9]  BMS calibration: index, value (uint16) */
 
 #define BOARD_TOGGLE_GRIPPER                0x0A    /* [10] Top and bottom gripper dynamixels: 0 close, 1 open-close cycle */
-#define BOARD_POWER_ON_PUMP                 0x0B    /* [11] [mask 0..15] Turn on pumps, bits 0-3 = power outputs 1/3/5/7; no data - pumps 1-3 */
-#define BOARD_POWER_OFF_PUMP                0x0C    /* [12] [mask 0..15] Turn off pumps; no data - all four */
+#define BOARD_POWER_ON_PUMPS                0x0B    /* [11] [mask 0..15] Turn on pumps, bits 0-3 = power outputs 1/3/5/7; no data - pumps 1-3 */
+#define BOARD_POWER_OFF_PUMPS               0x0C    /* [12] [mask 0..15] Turn off pumps; no data - all four */
 
 #define BOARD_IMPELLER_ON                   0x0D    /* [13] Turn the impeller on and optionally set its PWM duty, % */
 #define BOARD_IMPELLER_OFF                  0x0E    /* [14] Turn the impeller off (PWM duty 0) */
