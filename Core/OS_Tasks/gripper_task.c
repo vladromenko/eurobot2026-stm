@@ -48,10 +48,9 @@ int32_t rack_distance_mm;                   // from the start position of the pi
 #define VERTICAL_RAMP_MS            200
 #define VERTICAL_TIMEOUT_MS         4000    // the terminal handler waits a bit longer
 
-/* Dynamixel angles in deg (0..300), speeds 0..1023 */
 #define CURSOR_SPEED                600
 #define CURSOR_HOR_ANGLE            140
-#define CURSOR_VERT_ANGLE           80
+#define CURSOR_VERT_ANGLE           50
 
 #define PINION_SPEED                800
 #define PINION_START_ANGLE          148
