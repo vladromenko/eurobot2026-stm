@@ -218,7 +218,7 @@ cmake --build --preset debug --target flash
 | Dynamixel курсора, ID 13 | USART3, 1 Мбит/с; второй сверху боковой DIO-разъём (рабочее предположение) |
 | Dynamixel рейки, ID 106 | та же шина USART3, 1 Мбит/с |
 | Dynamixel magazine, ID 8 | USART3, 1 Мбит/с (`DXL_MAGAZINE`) |
-| Контроллеры Maxon 1/2/3 | RS-485 USART6, 2 Мбит/с, ID 0x21/0x22/0x23 |
+| Контроллеры Maxon 1/2/3 | RS-485 USART6, 2 Мбит/с, ID 0x22/0x21/0x23 |
 | Два сервопривода кубка | PWM6/PA1 (подхват) и PWM5/PA0 (полка), 50 Гц |
 
 На каждом Power Output контакты подписаны `POx`, `+6V`, `+12V`.

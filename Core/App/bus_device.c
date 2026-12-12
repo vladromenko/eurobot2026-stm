@@ -24,10 +24,8 @@
 #include "bus_device.h"
 
 
-/*  Wheels 1 and 2 differ only in the sign of dx in kinematics.c: swapping their IDs swaps
-    forward and backward (55b23dd had 0x22/0x21 and W drove the robot backward)  */
-const struct bus_device_s bus_devices[BUS_DEVICES_NUMBER] = {[ MAXON_MOTOR_1] = {USART6, 0x21},
-                                                             [ MAXON_MOTOR_2] = {USART6, 0x22},
+const struct bus_device_s bus_devices[BUS_DEVICES_NUMBER] = {[ MAXON_MOTOR_1] = {USART6, 0x22},
+                                                             [ MAXON_MOTOR_2] = {USART6, 0x21},
                                                              [ MAXON_MOTOR_3] = {USART6, 0x23},
                                                              [     BMS_BOARD] = { UART4, 0x11},
                                                              [   GRIPPER_TOP] = {USART3,  103},

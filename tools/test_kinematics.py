@@ -47,6 +47,10 @@ int main(void){
   Kinematics.TPM_ToSpeed(second,&output);
   assert(fabsf(output.dx-input.dx)<.00001f && fabsf(output.dy-input.dy)<.00001f && fabsf(output.dphi-input.dphi)<.00001f);
  }
+ /* Frame turned by 180 deg: forward and left drive the wheels opposite to the original geometry */
+ struct speed_s forward={.05f,0,0},left={0,.05f,0};int32_t wheels[3];
+ Kinematics.SpeedTo_TPM(&forward,wheels);assert(wheels[0]<0 && wheels[1]>0 && wheels[2]==0);
+ Kinematics.SpeedTo_TPM(&left,wheels);assert(wheels[0]<0 && wheels[1]<0 && wheels[2]>0);
  struct speed_s spin={0,0,.2f};int32_t tpm[3];Kinematics.SpeedTo_TPM(&spin,tpm);
  const float expected=.2f*.1075f*(30.f*21.f)/(PI*.03f)*4096.f;
  for(int i=0;i<3;i++)assert(fabsf(tpm[i]-expected)<2.f);
