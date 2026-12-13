@@ -32,8 +32,8 @@ int main(void) {
     const uint32_t pump[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
     const uint32_t valve[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
     const handler_t on[2] = {PumpOn, ValvesOn}, off[2] = {PumpOff, ValvesOff};
-    const uint8_t on_cmd[2] = {BOARD_POWER_ON_PUMP, BOARD_POWER_ON_VALVES};
-    const uint8_t off_cmd[2] = {BOARD_POWER_OFF_PUMP, BOARD_POWER_OFF_VALVES};
+    const uint8_t on_cmd[2] = {BOARD_POWER_ON_PUMPS, BOARD_POWER_ON_VALVES};
+    const uint8_t off_cmd[2] = {BOARD_POWER_OFF_PUMPS, BOARD_POWER_OFF_VALVES};
     for (uint8_t group = 0; group < 2; ++group) {
         const uint32_t* pins = group ? valve : pump;
         for (uint8_t mask = 0; mask < 16; ++mask) {

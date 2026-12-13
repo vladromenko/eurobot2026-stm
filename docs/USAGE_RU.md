@@ -141,8 +141,8 @@ python3 tools/teleop.py --port /dev/ttyUSB0 --impeller-duty 60
 
 | Код | Имя | Действие |
 |---|---|---|
-| 0x0B | `BOARD_POWER_ON_PUMP` | включить насосы |
-| 0x0C | `BOARD_POWER_OFF_PUMP` | выключить насосы |
+| 0x0B | `BOARD_POWER_ON_PUMPS` | включить насосы |
+| 0x0C | `BOARD_POWER_OFF_PUMPS` | выключить насосы |
 | 0x19 | `BOARD_POWER_ON_VALVES` | включить клапаны |
 | 0x1A | `BOARD_POWER_OFF_VALVES` | выключить клапаны |
 

@@ -39,15 +39,16 @@
 #define cos30 	0.8660254f
 #define cos60 	0.5f
 
-/*	The robot front is on the other side than in the original geometry: the frame is turned by 180 deg,
-	so the dx and dy columns (rows of the inverse) have the opposite sign. Rotation is unchanged.	*/
-float direct_matrix[9] = { 	-cos30, -cos60, 1,
-							cos30, -cos60, 1,
-							0,		1,		1	};
+/*	Every wheel turns opposite to the original geometry (checked on the robot: forward, left and
+	counter-clockwise were all reversed), so all columns of the direct matrix and all rows of the
+	inverse have the opposite sign. The rotation column / row is set in MatrixInit().	*/
+float direct_matrix[9] = { 	-cos30, -cos60, -1,
+							cos30, -cos60, -1,
+							0,		1,		-1	};
 
 float inverse_matrix[9] = {	-1/(2.0f*cos30), 1/(2.0f*cos30), 0,
 							-0.3333333f, -0.3333333f,	0.6666666f,
-							0.3333333f,	0.3333333f,	 0.3333333f	};
+							-0.3333333f, -0.3333333f, -0.3333333f	};
 
 														
 
@@ -69,8 +70,8 @@ static void MatrixInit(void)
 	
 
 	/* Assign the geometry directly: repeated initialization must not multiply it again. */
-	direct_matrix[2] = direct_matrix[5] = direct_matrix[8] = DIST_CENTER_TO_WHEEL_m;
-	inverse_matrix[6] = inverse_matrix[7] = inverse_matrix[8] = 0.3333333f / DIST_CENTER_TO_WHEEL_m;
+	direct_matrix[2] = direct_matrix[5] = direct_matrix[8] = -DIST_CENTER_TO_WHEEL_m;
+	inverse_matrix[6] = inverse_matrix[7] = inverse_matrix[8] = -0.3333333f / DIST_CENTER_TO_WHEEL_m;
 
 }
 

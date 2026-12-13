@@ -255,7 +255,7 @@ Stepper 1 считает нулём положение при включении
 
 Настройки двух Dynamixel совпадают с lymunt-2026 и сохранены:
 команда демо 0x16 — курсор 50°/140°, 0x17 — рейка 148° + 3,979°/мм.
-Коды демо не заменены кодами lymunt. Насосы и клапаны: `BOARD_POWER_ON_PUMP`/`BOARD_POWER_OFF_PUMP` (0x0B/0x0C) и
+Коды демо не заменены кодами lymunt. Насосы и клапаны: `BOARD_POWER_ON_PUMPS`/`BOARD_POWER_OFF_PUMPS` (0x0B/0x0C) и
 `BOARD_POWER_ON_VALVES`/`BOARD_POWER_OFF_VALVES` (0x19/0x1A), отдельные выходы — маской. Подробнее — [инструкция](docs/USAGE_RU.md#насосы-и-клапаны-демо-релиз).
 
 Полный набор задач для стенда: `cmake --preset bench`,

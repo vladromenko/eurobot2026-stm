@@ -260,12 +260,12 @@ static void PowerVacuum(uint8_t cmd, const uint32_t outputs[4], uint8_t on, uint
 
 static void PumpOn(uint8_t* data, uint8_t data_length)
 {
-  PowerVacuum(BOARD_POWER_ON_PUMP, pump_outputs, 1, 0x07, data, data_length);
+  PowerVacuum(BOARD_POWER_ON_PUMPS, pump_outputs, 1, 0x07, data, data_length);
 }
 
 static void PumpOff(uint8_t* data, uint8_t data_length)
 {
-  PowerVacuum(BOARD_POWER_OFF_PUMP, pump_outputs, 0, 0x0F, data, data_length);
+  PowerVacuum(BOARD_POWER_OFF_PUMPS, pump_outputs, 0, 0x0F, data, data_length);
 }
 
 static void ValvesOn(uint8_t* data, uint8_t data_length)
@@ -561,8 +561,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GET_BATTERY_STATE] = GetBatteryState,
                                                                                               [BOARD_SET_BMS_CALIBRATION_VALUE] = Set_BMS_CalibrationValue,
                                                                                               [BOARD_TOGGLE_GRIPPER] = ToggleGripper,
-                                                                                              [BOARD_POWER_ON_PUMP] = PumpOn,
-                                                                                              [BOARD_POWER_OFF_PUMP] = PumpOff,
+                                                                                              [BOARD_POWER_ON_PUMPS] = PumpOn,
+                                                                                              [BOARD_POWER_OFF_PUMPS] = PumpOff,
                                                                                               [BOARD_IMPELLER_ON] = ImpellerOn,
                                                                                               [BOARD_IMPELLER_OFF] = ImpellerOff,
                                                                                               [BOARD_IMPELLER_GET_STATE] = ImpellerGetState,
