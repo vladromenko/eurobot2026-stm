@@ -1,0 +1,4 @@
+firmware/build/
+__pycache__/
+results/
+.venv/

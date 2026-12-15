@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+umask 077
+root="$HOME/.local/share/eurobot-vive"
+dir="$root/odometry-t20"
+build="$root/libsurvive-fixed/build"
+cd "$build"
+if pgrep -u "$(id -u)" -x 'survive-cli|pose_readout|tracker|sensors-readout' >/dev/null; then
+    echo "Another Vive reader may be active. Stop it first." >&2
+    exit 1
+fi
+if ! lsusb -d 28de:2300 | grep -q '28de:2300'; then
+    echo "Connect the Tracker 2018 by USB." >&2
+    exit 1
+fi
+cfg=$(mktemp "$dir/session.XXXXXX")
+trap 'rm -f -- "$cfg"' EXIT
+trap 'exit 130' INT TERM
+cp "$dir/stations.json" "$cfg"
+export LD_LIBRARY_PATH="$build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+echo "T20: green LED required. If white, press the Vive button. Keep b/c and station positions unchanged." >&2
+echo "Diagnostic coordinates only. Check Lightcap and field calibration before using measurements." >&2
+"$dir/tracker" --configfile "$cfg" --lighthouse-gen 1 --disable-calibrate --usb-hz-output 2
