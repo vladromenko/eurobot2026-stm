@@ -40,15 +40,15 @@
 /*  Box gripper  */
 #define BOARD_BOX_GRIPPER_GET_WALL          0x0A    /* [10] Sequence, not implemented yet: answers 0 */
 #define BOARD_BOX_GRIPPER_PUT_WALL          0x0B    /* [11] Sequence, not implemented yet: answers 0 */
-#define BOARD_BOX_GRIPPER_TURN_ON_PUMPS     0x0C    /* [12] pump mask 0..15 (bit i = pump i+1): pumps on, their valves off */
-#define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..15: pumps off, their valves open for a moment to release the vacuum */
+#define BOARD_BOX_GRIPPER_TURN_ON_PUMPS     0x0C    /* [12] pump mask 0..7 (bit i = pump i, left to right): valves closed, then pumps on */
+#define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..7: pumps off, then valves open for 300 ms to release the vacuum */
 #define BOARD_BOX_GRIPPER_ROTATE            0x0E    /* [14] pos: 0 vertical, 1 horizontal (cursor dynamixel); answers after the move */
-#define BOARD_BOX_GRIPPER_BUILD_DOOR        0x0F    /* [15] Sequence, not implemented yet: answers 0 */
-#define BOARD_BOX_GRIPPER_UP                0x10    /* [16] Stepper 1 to the upper height; answers after the move */
-#define BOARD_BOX_GRIPPER_DOWN              0x11    /* [17] Stepper 1 to the lower height; answers after the move */
+#define BOARD_BOX_GRIPPER_BUILD_DOOR        0x0F    /* [15] Two vertical towers and a box across them; answers after the sequence */
+#define BOARD_BOX_GRIPPER_UP                0x10    /* [16] Stepper 1 up until the boxes can rotate clear of the ground; answers after the move */
+#define BOARD_BOX_GRIPPER_DOWN              0x11    /* [17] Stepper 1 down until the boxes touch the ground; answers after the move */
 
 /*  Gun: impeller and ball magazine  */
-#define BOARD_GUN_FIRE                      0x12    /* [18] Sequence, not implemented yet: answers 0 */
+#define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 2.5 s spin-up, magazine turns until the match end / emergency stop; answers 1 at once */
 
 /*  Grail gripper: pick, shelf and lift servos, lift on Stepper 2  */
 #define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Sequence, not implemented yet: answers 0 */
@@ -81,9 +81,11 @@
 #define BOARD_MAGAZINE_SET_ANGLE            0x25    /* [37] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
 #define BOARD_MAGAZINE_GET_ANGLE            0x26    /* [38] Read the magazine: status (0 ok), angle deg (uint16) */
 #define BOARD_MAGAZINE_RELEASE              0x27    /* [39] Magazine torque off */
+#define BOARD_BOX_GRIPPER_HOME              0x28    /* [40] Home the height by the upper limit switch, then the start height; answers after */
+#define BOARD_BOX_GRIPPER_GET_STATE         0x29    /* [41] Upper limit switch pressed, homed, height mm above the floor (int16) */
 
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_MAGAZINE_RELEASE + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_BOX_GRIPPER_GET_STATE + 1)
 
 #ifdef __cplusplus
 }

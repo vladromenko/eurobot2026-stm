@@ -20,6 +20,7 @@
 volatile uint8_t magazine_cmd = MAGAZINE_CMD_NONE;
 volatile uint8_t magazine_cmd_status = 0;   // 1 - reached, 0 - timeout or bus error
 volatile uint16_t magazine_target;          // deg, 0..MAGAZINE_MAX_ANGLE
+volatile uint8_t gun_fire_request = 0;      // BOARD_GUN_FIRE, cleared by the task
 
 
 #define TASK_STACK_SIZE             512
@@ -31,6 +32,11 @@ volatile uint16_t magazine_target;          // deg, 0..MAGAZINE_MAX_ANGLE
 #define MAGAZINE_POLL_MS            50
 #define MAGAZINE_TIMEOUT_MS         4000    // a full 300 deg sweep, the terminal handler waits a bit longer
 
+/* BOARD_GUN_FIRE. TODO: duty and magazine speed are not set yet */
+#define GUN_IMPELLER_DUTY_PCT       75      // impeller duty while firing
+#define GUN_SPIN_UP_MS              2500    // impeller spin-up before the magazine starts
+#define GUN_MAGAZINE_SPEED          150     // wheel mode, 0..1023; negative turns the other way
+
 
 static TaskHandle_t task_handle;
 static StackType_t stack_buffer[TASK_STACK_SIZE];
@@ -38,6 +44,9 @@ static StaticTask_t task_buffer;
 
 static uint8_t moving;
 static TickType_t move_start, last_poll;
+
+static enum { GUN_IDLE, GUN_SPIN_UP, GUN_FIRING } gun_state = GUN_IDLE;
+static TickType_t spin_up_start;
 
 
 static void FinishMagazine(uint8_t status)
@@ -55,7 +64,10 @@ static void MagazineUpdate(const struct hw_instance_s* hw)
     uint16_t angle;
 
     if (!moving) {
-        if (magazine_cmd == MAGAZINE_CMD_MOVE) {
+        if (gun_state != GUN_IDLE && magazine_cmd != MAGAZINE_CMD_NONE) {
+            FinishMagazine(0);  // the magazine is busy firing
+        }
+        else if (magazine_cmd == MAGAZINE_CMD_MOVE) {
             hw->dynamixel_ax->SetMovingSpeed(d->usart, d->id, MAGAZINE_SPEED);
             hw->dynamixel_ax->SetAngle(d->usart, d->id, magazine_target);
             hw->dynamixel_ax->TorqueEnable(d->usart, d->id);
@@ -84,6 +96,45 @@ static void MagazineUpdate(const struct hw_instance_s* hw)
     }
 }
 
+/* Gun: impeller on, spin-up pause, then the magazine turns continuously (wheel mode) and feeds the balls.
+   Firing lasts while the impeller is on: the match timer, BOARD_EMERGENCY_STOP or IMPELLER_OFF end it */
+static void GunUpdate(const struct hw_instance_s* hw)
+{
+    const struct bus_device_s* d = &hw->bus_devices[DXL_MAGAZINE];
+    TickType_t now = xTaskGetTickCount();
+
+    if (gun_fire_request) {
+        gun_fire_request = 0;
+        if (gun_state == GUN_IDLE) {
+            if (moving)
+                FinishMagazine(0);  // firing takes over a positioning move
+            Impeller.SetDuty(GUN_IMPELLER_DUTY_PCT);
+            Impeller.TurnOn();      // applied by Impeller.Update() on the next cycle
+            spin_up_start = now;
+            gun_state = GUN_SPIN_UP;
+        }
+        return;
+    }
+    if (gun_state == GUN_IDLE)
+        return;
+
+    if (Impeller.GetState() != IMPELLER_ON) {
+        if (gun_state == GUN_FIRING) {
+            hw->dynamixel_ax->SetMovingSpeed(d->usart, d->id, 0);
+            hw->dynamixel_ax->TorqueDisable(d->usart, d->id);
+            hw->dynamixel_ax->SetJointMode(d->usart, d->id);   // back to the angle commands
+        }
+        gun_state = GUN_IDLE;
+        return;
+    }
+    if (gun_state == GUN_SPIN_UP && now - spin_up_start >= pdMS_TO_TICKS(GUN_SPIN_UP_MS)) {
+        hw->dynamixel_ax->SetWheelMode(d->usart, d->id);
+        hw->dynamixel_ax->SetMovingSpeed(d->usart, d->id, GUN_MAGAZINE_SPEED);
+        hw->dynamixel_ax->TorqueEnable(d->usart, d->id);
+        gun_state = GUN_FIRING;
+    }
+}
+
 static void Task(void *arg)
 {
   const struct hw_instance_s* hw = GetHwInstance();
@@ -93,6 +144,7 @@ static void Task(void *arg)
 	{
     Impeller.Update();
     MagazineUpdate(hw);
+    GunUpdate(hw);
     vTaskDelay(pdMS_TO_TICKS(GUN_TASK_PERIOD_MS));
 	}
 }

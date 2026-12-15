@@ -15,6 +15,9 @@ BOARD_SET_COORD = 0x06
 BOARD_GET_COORD = 0x07
 BOARD_GET_BATTERY_STATE = 0x08
 BOARD_GET_IMU = 0x14
+# Sequences (one command runs several mechanisms), started once from the command line
+SEQUENCES = {'get-wall': (0x0A, 16.0), 'put-wall': (0x0B, 16.0), 'build-door': (0x0F, 62.0), 'gun-fire': (0x12, 1.0),
+             'home': (0x28, 32.0)}  # name: (code, answer timeout s)
 # Debug commands at the end of terminal_cmd_table.h: the mechanisms one by one
 BOARD_TOGGLE_GRIPPER = 0x15
 BOARD_POWER_ON_PUMPS = 0x16
@@ -35,6 +38,7 @@ BOARD_POWER_OFF_VALVES = 0x24
 BOARD_MAGAZINE_SET_ANGLE = 0x25
 BOARD_MAGAZINE_GET_ANGLE = 0x26
 BOARD_MAGAZINE_RELEASE = 0x27
+BOARD_BOX_GRIPPER_GET_STATE = 0x29
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
@@ -166,6 +170,25 @@ class Robot:
             raise RuntimeError('экстренная остановка не подтверждена')
         return 'всё остановлено'
 
+    def sequence(self, name):
+        command, timeout = SEQUENCES[name]
+        saved, self.timeout = self.timeout, timeout
+        try:
+            data = self.request(command)
+        finally:
+            self.timeout = saved
+        if data != b'\x01':
+            raise RuntimeError(f'{name}: не выполнено (шаг не удался, таймаут или механизм занят)')
+        return f'{name}: выполнено'
+
+    def box_gripper_state(self):
+        data = self.request(BOARD_BOX_GRIPPER_GET_STATE)
+        if len(data) != 4:
+            raise RuntimeError(f'длина ответа {len(data)} вместо 4')
+        height = struct.unpack('<h', data[2:4])[0]
+        return (f'верхний концевик {"НАЖАТ" if data[0] else "отпущен"}, '
+                f'{"откалиброван" if data[1] else "НЕ откалиброван"}, высота {height} мм от пола')
+
     def gripper(self, state):
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
 
@@ -280,7 +303,7 @@ class Teleop:
         self.angular = args.angular
         self.armed = False
         self.pump = None
-        self.gripper_height = 0  # mm, the firmware counts from the power-on position
+        self.gripper_height = 0  # mm above the floor, read from the board at start
         self.cursor_horizontal = False  # vertical after start
         self.rack_mm = 0
         self.impeller_duty = args.impeller_duty  # None: read from the board at start
@@ -325,6 +348,16 @@ class Teleop:
             self.impeller_state, self.impeller_current, self.impeller_duty = self.robot.impeller_set_duty(self.impeller_duty)
             return f'{IMPELLER_STATES.get(self.impeller_state, self.impeller_state)}, на выходе {self.impeller_current}%'
         self.call(f'скважность импеллера {self.impeller_duty}%', action)
+
+    def read_gripper_height(self):
+        """U / J step from the present height, not from 0: the gripper starts at the upper limit switch."""
+        def action():
+            data = self.robot.request(BOARD_BOX_GRIPPER_GET_STATE)
+            if len(data) != 4:
+                raise RuntimeError(f'длина ответа {len(data)} вместо 4')
+            self.gripper_height = min(max(struct.unpack('<h', data[2:4])[0], 0), GRIPPER_MAX_MM)
+            return f'{self.gripper_height} мм от пола' + ('' if data[1] else ' (не откалиброван)')
+        self.call('высота гриппера', action)
 
     def target_speed(self, now):
         if not self.armed or self.held_key is None or now > self.held_deadline:
@@ -473,6 +506,7 @@ class Teleop:
         screen.keypad(True)
         screen.timeout(20)
         self.call('пинг', lambda: f'{self.robot.ping():.1f} мс')
+        self.read_gripper_height()
         self.read_impeller()
         if self.impeller_duty is None:
             self.impeller_duty = IMPELLER_DEFAULT_DUTY
@@ -525,6 +559,8 @@ def main():
     parser.add_argument('--pump-mask', type=lambda value: int(value, 0), help='маска насосов 0..15: биты 0..3 = PO1/3/5/7')
     parser.add_argument('--valve-mask', type=lambda value: int(value, 0), help='маска клапанов 0..15: биты 0..3 = PO2/4/6/8')
     parser.add_argument('--emergency-stop', action='store_true', help='экстренная остановка всех механизмов и выход')
+    parser.add_argument('--sequence', choices=sorted(SEQUENCES), help='выполнить сценарий и выйти, например get-wall')
+    parser.add_argument('--box-state', action='store_true', help='прочитать верхний концевик и высоту гриппера коробок и выйти')
     parser.add_argument('--list', action='store_true', help='показать последовательные порты')
     parser.add_argument('--port')
     parser.add_argument('--baudrate', type=int, default=921600)
@@ -595,6 +631,12 @@ def main():
         port.reset_input_buffer()
         if args.emergency_stop:
             print('OK: ' + Robot(port, args.timeout).emergency_stop())
+            return
+        if args.box_state:
+            print('OK: ' + Robot(port, args.timeout).box_gripper_state())
+            return
+        if args.sequence:
+            print('OK: ' + Robot(port, args.timeout).sequence(args.sequence))
             return
         if args.pump_mask is not None or args.valve_mask is not None:
             robot = Robot(port, args.timeout)

@@ -65,12 +65,34 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_VERTICAL        2
 #define GRIPPER_CMD_CURSOR          3
 #define GRIPPER_CMD_SLIDE           4
+#define GRIPPER_CMD_GET_WALL        5
+#define GRIPPER_CMD_PUT_WALL        6
+#define GRIPPER_CMD_BUILD_DOOR      7
+#define GRIPPER_CMD_HOME            8
+
+/* Box gripper, shared by the terminal commands and the gripper_task.c sequences */
+/* Stepper 1 heights, mm above the floor. The upper limit switch is at BOX_GRIPPER_TOP_MM: homing ties
+   the stepper position to it; before homing the gripper is assumed to start at the switch.
+   TODO: NOT CALIBRATED */
+#define BOX_GRIPPER_TOP_MM          150     // the upper limit switch
+#define BOX_GRIPPER_START_MM        BOX_GRIPPER_UP_MM   // the height after homing, before the match
+#define BOX_GRIPPER_UP_MM           40      // the boxes can rotate without touching the ground
+#define BOX_GRIPPER_DOWN_MM         0       // the boxes touch the ground
+/* Three pumps, 0 to 2 from left to right: pump / valve pairs PO1/PO2, PO3/PO4, PO5/PO6 */
+#define BOX_GRIPPER_PUMPS           3
+/* A pump that is turned off opens its valve for this time to release the vacuum */
+#define BOX_VALVE_RELEASE_MS        300
 
 /* magazine_cmd values (gun_task.c) */
 #define MAGAZINE_CMD_NONE           0
 #define MAGAZINE_CMD_MOVE           1
 #define MAGAZINE_CMD_RELEASE        2
 #define MAGAZINE_MAX_ANGLE          300
+
+/* Box gripper height (gripper_task.c) */
+uint8_t BoxGripperTopSwitchPressed(void);
+uint8_t BoxGripperHomed(void);
+int16_t BoxGripperHeightMm(void);
 
 void Dbg(const char* s);
 

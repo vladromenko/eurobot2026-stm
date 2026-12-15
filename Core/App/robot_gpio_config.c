@@ -75,6 +75,15 @@ void Robot_GPIO_Config(void)
 	GPIO_Struct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
 
 	LL_GPIO_Init(GRAIL_BOTTOM_SWITCH_GPIO_PORT, &GPIO_Struct);
+
+	/*	BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13	*/
+	GPIO_Struct.Pin = BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13;
+	GPIO_Struct.Mode = LL_GPIO_MODE_INPUT;
+	GPIO_Struct.OutputType = LL_GPIO_OUTPUT_OPENDRAIN;
+	GPIO_Struct.Pull = LL_GPIO_PULL_UP;
+	GPIO_Struct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
+
+	LL_GPIO_Init(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, &GPIO_Struct);
 	
 
 	/*	Specific Robot Pins ------------------------------------------------------------------*/

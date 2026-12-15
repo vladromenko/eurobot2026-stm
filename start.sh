@@ -7,6 +7,12 @@
 #                                                6/7 magazine -/+ step, 8 its angle, 9 its torque off, 0 EMERGENCY STOP)
 #                                                The mechanisms are driven by the debug commands 0x15..0x27.
 #   ./start.sh --emergency-stop                  stop every mechanism and exit
+#   ./start.sh --sequence get-wall               run BOARD_BOX_GRIPPER_GET_WALL and exit (answers after the sequence)
+#   ./start.sh --sequence put-wall               run BOARD_BOX_GRIPPER_PUT_WALL and exit
+#   ./start.sh --sequence build-door             run BOARD_BOX_GRIPPER_BUILD_DOOR and exit (up to a minute)
+#   ./start.sh --box-state                       box gripper: upper limit switch, homed, height above the floor
+#   ./start.sh --sequence home                   home the box gripper height by the upper limit switch
+#   ./start.sh --sequence gun-fire               start BOARD_GUN_FIRE and exit; stop it with --emergency-stop or --impeller off
 #   ./start.sh --impeller on                     one impeller command and exit (duty set in the firmware, 75 % after reset)
 #   ./start.sh --impeller on --impeller-duty 60  duty 60 % on PWM8
 #   ./start.sh --impeller off

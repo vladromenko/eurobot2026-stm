@@ -28,6 +28,10 @@
 #include "hw_instance.h"
 #include "stepper.h"
 #include "l6474_drvr.h"
+#include "odometry.h"
+#include "spi_gpo_defines.h"
+#include "robot_gpio_defines.h"
+#include "stm32f4xx_ll_gpio.h"
 
 /* Set by the terminal commands, gripper_cmd is cleared by the task when done */
 uint8_t gripper_state;                      // BOARD_TOGGLE_GRIPPER: 0 - close, 1 - cycle
@@ -59,10 +63,66 @@ int32_t rack_distance_mm;                   // from the start position of the pi
 #define ANGLE_TIMEOUT_MS            1500
 #define ANGLE_TOLERANCE             10
 
+/* Homing of the box gripper height by the upper limit switch (as stepper_task.cpp on cpp-experiment).
+   TODO: set to 1 once BOARD_BOX_GRIPPER_GET_STATE shows the switch pressed / released correctly */
+#define BOX_GRIPPER_HOMING_AT_STARTUP   0
+#define HOMING_MAX_MM               250     // gives up after this travel up without the switch
+#define HOMING_CLEAR_MM             5       // moves down first if the switch is already pressed
+#define HOMING_WORKING_DIV          20      // slower than a normal move
+#define HOMING_TIMEOUT_MS           20000
+#define HOMING_LOCK_WAIT_MS         15000   // the grail lift may hold Stepper 1 at startup
+
+/* BOARD_BOX_GRIPPER_GET_WALL / PUT_WALL. TODO: the heights are not set yet, mm above the floor */
+#define WALL_PICK_HEIGHT_MM         0       // get, step 1: the height of the boxes
+#define WALL_LIFT_HEIGHT_MM         20      // get, step 6: the height the wall is lifted to
+#define WALL_PUT_HEIGHT_MM          0       // put, step 1: the height of the boxes
+#define WALL_APPROACH_M             0.05f   // get step 4 forward, put step 5 backward, along the robot x axis
+#define WALL_APPROACH_SPEED_MS      0.03f   // slow
+#define WALL_APPROACH_TIMEOUT_MS    4000    // 0.05 m at 0.03 m/s takes ~1.7 s
+#define WALL_HOLD_MS                1000    // get step 5, put step 4
+
+/* BOARD_BOX_GRIPPER_BUILD_DOOR. TODO: the values are not set yet */
+#define DOOR_SLIDE_MM               20      // step 6: the rack to the right, mm (the sign sets the direction)
+#define DOOR_TOP_HEIGHT_MM          20      // step 12: the height to bring the top box to the towers
+#define DOOR_TOP_PLACE_HEIGHT_MM    15      // the height the top box is put down on the towers
+#define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM  // step 16: the height after the door is built
+
+/* Pump / valve pairs of the box gripper from left to right, as pump_outputs / valve_outputs in terminal_cmd_handlers.c */
+static const uint32_t box_pumps[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5};
+static const uint32_t box_valves[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6};
+#define BOX_ALL_PUMPS   (SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_5)
+#define BOX_ALL_VALVES  (SPI_POWER_OUTPUT_2 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_6)
+enum box_e { BOX_LEFT, BOX_MIDDLE, BOX_RIGHT };
+
 
 static TaskHandle_t task_handle;
 static StackType_t stack_buffer[TASK_STACK_SIZE];
 static StaticTask_t task_buffer;
+
+static volatile uint8_t homed;  // 1 - the stepper position is tied to the upper limit switch
+
+
+uint8_t BoxGripperTopSwitchPressed(void)
+{
+    return (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13) ? 1 : 0)
+           == BOX_GRIPPER_TOP_SWITCH_PRESSED;
+}
+
+uint8_t BoxGripperHomed(void)
+{
+    return homed;
+}
+
+/* Position 0 of Stepper 1 is the upper limit switch (after homing) or the power-on position (before it) */
+static int32_t HeightToSteps(int32_t height_mm)
+{
+    return (height_mm - BOX_GRIPPER_TOP_MM) * VERTICAL_MM_TO_STEPS;
+}
+
+int16_t BoxGripperHeightMm(void)
+{
+    return (int16_t)(BOX_GRIPPER_TOP_MM + Stepper.GetPresentPosisition(STEPPER_MOTOR_1) / VERTICAL_MM_TO_STEPS);
+}
 
 
 static uint8_t WaitDynamixelAngle(const struct hw_instance_s* hw, enum bus_devices_e dev, uint16_t target_angle)
@@ -97,9 +157,8 @@ static uint8_t SetDynamixelAngle(const struct hw_instance_s* hw, enum bus_device
 }
 
 /* Lowering uses a lower current, the driver is disabled after the move */
-static uint8_t MoveVertical(const struct hw_instance_s* hw, uint8_t height_mm)
+static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_position)
 {
-    int32_t target_position = (int32_t)height_mm * VERTICAL_MM_TO_STEPS;
     int32_t current_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
     TickType_t start_time;
     uint8_t reached;
@@ -130,6 +189,72 @@ static uint8_t MoveVertical(const struct hw_instance_s* hw, uint8_t height_mm)
     return reached;
 }
 
+static uint8_t MoveVertical(const struct hw_instance_s* hw, uint8_t height_mm)
+{
+    return MoveVerticalTo(hw, HeightToSteps(height_mm));
+}
+
+/* Up to the upper limit switch, then position 0 = the switch. Stepper 1 must be locked by the caller */
+static uint8_t Home(const struct hw_instance_s* hw)
+{
+    TickType_t start_time;
+    int32_t target;
+    uint8_t found = 0;
+
+    homed = 0;
+    if (BoxGripperTopSwitchPressed()) {
+        MoveVerticalTo(hw, hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) - HOMING_CLEAR_MM * VERTICAL_MM_TO_STEPS);
+        if (BoxGripperTopSwitchPressed())
+            return 0;   // stuck or a wrong input: never home on it
+    }
+
+    hw->l6474h->SetCurrentLimit_mA(STEPPER_MOTOR_1, VERTICAL_NORMAL_CURRENT_MA);
+    hw->l6474h->GetStatus(STEPPER_MOTOR_1);
+    hw->stepper->Enable(STEPPER_MOTOR_1);
+    vTaskDelay(10);
+    target = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) + HOMING_MAX_MM * VERTICAL_MM_TO_STEPS;
+    hw->stepper->StepToPosisition(STEPPER_MOTOR_1, target, VERTICAL_EDGE_DIV, HOMING_WORKING_DIV, VERTICAL_RAMP_MS);
+
+    start_time = xTaskGetTickCount();
+    while (xTaskGetTickCount() - start_time < pdMS_TO_TICKS(HOMING_TIMEOUT_MS) &&
+           hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) != target) {
+        if (BoxGripperTopSwitchPressed()) {
+            found = 1;
+            break;
+        }
+        vTaskDelay(2);
+    }
+    hw->stepper->StopMotor(STEPPER_MOTOR_1);
+    if (found)
+        hw->stepper->SetZeroPosisition(STEPPER_MOTOR_1);    // here is BOX_GRIPPER_TOP_MM
+    hw->stepper->Disable(STEPPER_MOTOR_1);
+    homed = found;
+    return found;
+}
+
+static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal);
+
+/* Homing, optionally the horizontal position at the top (the boxes clear the floor there), then the start
+   height. Waits for Stepper 1 while the grail lift moves */
+static uint8_t HomeAndPark(const struct hw_instance_s* hw, uint8_t rotate_horizontal)
+{
+    TickType_t start_time = xTaskGetTickCount();
+    uint8_t done;
+
+    while (!hw->stepper->TryLock(STEPPER_MOTOR_1)) {
+        if (xTaskGetTickCount() - start_time >= pdMS_TO_TICKS(HOMING_LOCK_WAIT_MS))
+            return 0;
+        vTaskDelay(20);
+    }
+    done = Home(hw);
+    if (done && rotate_horizontal)
+        done = RotateGripper(hw, 1);
+    if (done)
+        done = MoveVerticalTo(hw, HeightToSteps(BOX_GRIPPER_START_MM));
+    hw->stepper->Unlock(STEPPER_MOTOR_1);
+    return done;
+}
+
 static uint8_t SlideGripper(const struct hw_instance_s* hw, int32_t distance_mm)
 {
     int32_t angle = PINION_START_ANGLE + (int32_t)((float)distance_mm * PINION_MM_TO_DEG);
@@ -139,15 +264,159 @@ static uint8_t SlideGripper(const struct hw_instance_s* hw, int32_t distance_mm)
     return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)angle);
 }
 
-/* Initialize the disabled stepper only. Position zero is the power-on position. */
+/* Initialize the disabled stepper. Position zero is the power-on position until the homing */
 static void InitPositions(const struct hw_instance_s* hw)
 {
     hw->stepper->Init(STEPPER_MOTOR_1);
     hw->l6474h->GetStatus(STEPPER_MOTOR_1);
     hw->stepper->SetZeroPosisition(STEPPER_MOTOR_1);
     hw->stepper->Disable(STEPPER_MOTOR_1);
+}
 
-    /* No torque enable or goal position is sent at startup. */
+/* Stepper 1 is shared with the grail lift: busy while the other one moves */
+static uint8_t MoveVerticalStepsLocked(const struct hw_instance_s* hw, int32_t target_position)
+{
+    uint8_t reached = 0;
+
+    if (hw->stepper->TryLock(STEPPER_MOTOR_1)) {
+        reached = MoveVerticalTo(hw, target_position);
+        hw->stepper->Unlock(STEPPER_MOTOR_1);
+    }
+    return reached;
+}
+
+static uint8_t MoveVerticalLocked(const struct hw_instance_s* hw, uint8_t height_mm)
+{
+    return MoveVerticalStepsLocked(hw, HeightToSteps(height_mm));
+}
+
+/* Rack: shift the gripper by distance_mm from the measured pinion angle */
+static uint8_t SlideGripperBy(const struct hw_instance_s* hw, int32_t distance_mm)
+{
+    uint16_t angle;
+    int32_t target;
+
+    if (hw->dynamixel_ax->GetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, &angle) != 0)
+        return 0;
+    target = (int32_t)angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG);
+    if (target < 0) target = 0;
+    if (target > 300) target = 300;
+    return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)target);
+}
+
+static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal)
+{
+    return SetDynamixelAngle(hw, GRIPPER_CURSOR, CURSOR_SPEED, horizontal ? CURSOR_HOR_ANGLE : CURSOR_VERT_ANGLE);
+}
+
+/* Let one box go: its pump off, its valve open for BOX_VALVE_RELEASE_MS, then closed */
+static void ReleaseBox(const struct hw_instance_s* hw, enum box_e box)
+{
+    hw->spi_gpo->ResetOutputPin(box_pumps[box]);
+    hw->spi_gpo->SetOutputPin(box_valves[box]);
+    vTaskDelay(pdMS_TO_TICKS(BOX_VALVE_RELEASE_MS));
+    hw->spi_gpo->ResetOutputPin(box_valves[box]);
+}
+
+/* Drive straight along the robot x axis by the odometry: speed > 0 forward, < 0 backward.
+   The base is stopped in any case */
+static uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms)
+{
+    struct speed_s speed = {speed_ms, 0.0f, 0.0f};
+    struct speed_s stop = {0.0f, 0.0f, 0.0f};
+    struct coord_s start, now;
+    TickType_t start_time = xTaskGetTickCount();
+    uint8_t reached = 0;
+
+    Odometry.GetCoord(&start);
+    Odometry.SetSpeed(&speed);
+    while (xTaskGetTickCount() - start_time < pdMS_TO_TICKS(timeout_ms)) {
+        vTaskDelay(10);
+        Odometry.GetCoord(&now);
+        float dx = now.x - start.x;
+        float dy = now.y - start.y;
+        if (dx * dx + dy * dy >= distance_m * distance_m) {
+            reached = 1;
+            break;
+        }
+    }
+    Odometry.SetSpeed(&stop);
+    return reached;
+}
+
+/* BOARD_BOX_GRIPPER_GET_WALL. Stops at the first failed step; the pumps stay on once they are started */
+static uint8_t GetWall(const struct hw_instance_s* hw)
+{
+    if (!MoveVerticalLocked(hw, WALL_PICK_HEIGHT_MM))   // 1. gripper to the boxes
+        return 0;
+    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);        // 2. all valves closed
+    hw->spi_gpo->SetOutputPin(BOX_ALL_PUMPS);           // 3. all pumps on
+    if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                       // 4. slowly 5 cm forward
+    vTaskDelay(pdMS_TO_TICKS(WALL_HOLD_MS));            // 5. let the suction hold
+    return MoveVerticalLocked(hw, WALL_LIFT_HEIGHT_MM); // 6. lift the wall
+}
+
+/* BOARD_BOX_GRIPPER_BUILD_DOOR: two vertical towers (left and middle box) and the right box across them.
+   The robot starts with three horizontal boxes. Stops at the first failed step (the base is always stopped) */
+static uint8_t BuildDoor(const struct hw_instance_s* hw)
+{
+    /* Steps 4 and 9 come back to the height the gripper had at the start */
+    int32_t start_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
+
+    if (!RotateGripper(hw, 0)) return 0;                                    // 1. vertical
+    if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 2. boxes on the floor
+    ReleaseBox(hw, BOX_LEFT);                                               // 3. left box stays
+    if (!MoveVerticalStepsLocked(hw, start_position)) return 0;             // 4. back up
+    if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                                           // 5. 5 cm backward
+    if (!SlideGripperBy(hw, DOOR_SLIDE_MM)) return 0;                       // 6. rack to the right
+    if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                                           // 7. 5 cm forward
+    if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 8. down,
+    ReleaseBox(hw, BOX_MIDDLE);                                             //    middle box stays
+    if (!MoveVerticalStepsLocked(hw, start_position)) return 0;             // 9. back up
+    if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                                           // 10. 5 cm backward
+    if (!RotateGripper(hw, 1)) return 0;                                    // 11. horizontal
+    if (!MoveVerticalLocked(hw, DOOR_TOP_HEIGHT_MM)) return 0;              // 12. height over the towers
+    if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                                           // 13. 5 cm forward
+    if (!MoveVerticalLocked(hw, DOOR_TOP_PLACE_HEIGHT_MM)) return 0;        // 14. down onto the towers,
+    ReleaseBox(hw, BOX_RIGHT);                                              //     right box stays on top
+    if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
+        return 0;                                                           // 15. 5 cm backward
+    if (!RotateGripper(hw, 1)) return 0;                                    // 16. horizontal
+    return MoveVerticalLocked(hw, DOOR_END_HEIGHT_MM);                      //     and down
+}
+
+/* BOARD_BOX_GRIPPER_PUT_WALL. Stops at the first failed step; once opened, the valves are closed at the end */
+static uint8_t PutWall(const struct hw_instance_s* hw)
+{
+    uint8_t moved;
+
+    if (!MoveVerticalLocked(hw, WALL_PUT_HEIGHT_MM))    // 1. gripper down to the boxes
+        return 0;
+    hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);         // 2. all pumps off
+    hw->spi_gpo->SetOutputPin(BOX_ALL_VALVES);          // 3. all valves open: the vacuum is released
+    vTaskDelay(pdMS_TO_TICKS(WALL_HOLD_MS));            // 4. let the wall go
+    moved = DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS,
+                        WALL_APPROACH_TIMEOUT_MS);      // 5. slowly 5 cm backward
+    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);        // 6. valves closed again
+    return moved;
+}
+
+/* Before the match: valves closed, pumps off, height homed by the upper limit switch,
+   box gripper horizontal and at the start height. The Maxons are enabled by GameTask */
+static void PrepareBeforeMatch(const struct hw_instance_s* hw)
+{
+    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
+    hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
+#if BOX_GRIPPER_HOMING_AT_STARTUP
+    HomeAndPark(hw, 1);
+#else
+    RotateGripper(hw, 1);
+#endif
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)
@@ -177,6 +446,7 @@ static void Task(void *arg)
   vTaskDelay(50);
 
   InitPositions(hw);
+  PrepareBeforeMatch(hw);
 
 	while(1)
 	{
@@ -188,16 +458,22 @@ static void Task(void *arg)
         ToggleGripper(hw);
         break;
       case GRIPPER_CMD_VERTICAL:
-        // Busy while the grail lift (Stepper 2) is moving
-        gripper_cmd_status = 0;
-        if (hw->stepper->TryLock(STEPPER_MOTOR_1)) {
-            gripper_cmd_status = MoveVertical(hw, gripper_height);
-            hw->stepper->Unlock(STEPPER_MOTOR_1);
-        }
+        gripper_cmd_status = MoveVerticalLocked(hw, gripper_height);
+        break;
+      case GRIPPER_CMD_GET_WALL:
+        gripper_cmd_status = GetWall(hw);
+        break;
+      case GRIPPER_CMD_PUT_WALL:
+        gripper_cmd_status = PutWall(hw);
+        break;
+      case GRIPPER_CMD_BUILD_DOOR:
+        gripper_cmd_status = BuildDoor(hw);
+        break;
+      case GRIPPER_CMD_HOME:
+        gripper_cmd_status = HomeAndPark(hw, 0);
         break;
       case GRIPPER_CMD_CURSOR:
-        gripper_cmd_status = SetDynamixelAngle(hw, GRIPPER_CURSOR, CURSOR_SPEED,
-                                               (cursor_pos == 1) ? CURSOR_HOR_ANGLE : CURSOR_VERT_ANGLE);
+        gripper_cmd_status = RotateGripper(hw, cursor_pos == 1);
         break;
       case GRIPPER_CMD_SLIDE:
         gripper_cmd_status = SlideGripper(hw, rack_distance_mm);

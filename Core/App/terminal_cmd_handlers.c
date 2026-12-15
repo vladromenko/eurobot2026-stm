@@ -60,6 +60,7 @@ extern volatile uint8_t grail_lift_ready;
 extern volatile uint8_t magazine_cmd;
 extern volatile uint8_t magazine_cmd_status;
 extern volatile uint16_t magazine_target;
+extern volatile uint8_t gun_fire_request;
 
 
 static void Ping(uint8_t* data, uint8_t data_length)
@@ -263,13 +264,11 @@ static void NotImplemented(uint8_t cmd)
 
 /*  Box gripper  ------------------------------------------------------------*/
 
-/* Stepper 1 heights, mm from the power-on position. NOT CALIBRATED */
-#define BOX_GRIPPER_UP_MM           20
-#define BOX_GRIPPER_DOWN_MM         0
-/* A pump that is turned off opens its valve for this time to release the vacuum */
-#define BOX_VALVE_RELEASE_MS        300
+/* BOX_GRIPPER_UP_MM / DOWN_MM, BOX_GRIPPER_PUMPS and BOX_VALVE_RELEASE_MS are in os_tasks.h:
+   the sequences of gripper_task.c use them too */
 
-/* Same output assignment and mask bit order as lymunt-2026: pump i and valve i form a pair */
+/* Same output assignment and mask bit order as lymunt-2026: pump i and valve i form a pair.
+   The fourth pair (PO7/PO8) is used only by the debug pump / valve commands */
 static const uint32_t pump_outputs[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
                                          SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
 static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
@@ -278,17 +277,18 @@ static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4
 static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data_length)
 {
   /*
-   *  data[0] - pump mask 0..15, bit i = pump i+1 and its valve.
-   *  On: valves off, then pumps on. Off: pumps off, valves on for BOX_VALVE_RELEASE_MS, then off.
+   *  data[0] - pump mask 0..7, bit i = pump i (0 - left, 2 - right) and its valve.
+   *  On: the valves are closed, then the pumps are turned on.
+   *  Off: the pumps are turned off, then the valves are opened for BOX_VALVE_RELEASE_MS and closed again.
    *  Only the selected pairs change. Response: [status] - 1 accepted, 0 bad request (nothing changed).
-   *  Valves are energized to release the vacuum: swap the outputs if the valves are normally open.
+   *  A valve is open while its output is on: swap Set / Reset of the valves if they are normally open.
    */
   const struct spi_gpo_s* spi_gpo = GetHwInstance()->spi_gpo;
   struct terminal_response_s response;
-  uint8_t valid = (data_length == 1 && data[0] <= 0x0F);
+  uint8_t valid = (data_length == 1 && data[0] < (1U << BOX_GRIPPER_PUMPS));
   uint32_t pumps = 0, valves = 0;
 
-  for(uint8_t i = 0; valid && i < 4; ++i){
+  for(uint8_t i = 0; valid && i < BOX_GRIPPER_PUMPS; ++i){
     if(data[0] & (1U << i)){
       pumps |= pump_outputs[i];
       valves |= valve_outputs[i];
@@ -316,18 +316,24 @@ static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data
 
 static void BoxGripperGetWall(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. GripperTask: gripper to the boxes, valves closed, pumps on, 5 cm slowly forward,
+   *  1 s pause, gripper up. Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
+   */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_BOX_GRIPPER_GET_WALL);
+  RunGripperCmd(BOARD_BOX_GRIPPER_GET_WALL, GRIPPER_CMD_GET_WALL, 15000);
 }
 
 static void BoxGripperPutWall(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. GripperTask: gripper down to the boxes, pumps off, valves open, 1 s pause,
+   *  5 cm slowly backward, valves closed. Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
+   */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_BOX_GRIPPER_PUT_WALL);
+  RunGripperCmd(BOARD_BOX_GRIPPER_PUT_WALL, GRIPPER_CMD_PUT_WALL, 15000);
 }
 
 static void BoxGripperTurnOnPumps(uint8_t* data, uint8_t data_length)
@@ -352,10 +358,14 @@ static void BoxGripperRotate(uint8_t* data, uint8_t data_length)
 
 static void BoxGripperBuildDoor(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. GripperTask builds the door from the three horizontal boxes: the left and the middle box
+   *  as two vertical towers, the right one across them (gripper_task.c, BuildDoor()).
+   *  Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
+   */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_BOX_GRIPPER_BUILD_DOOR);
+  RunGripperCmd(BOARD_BOX_GRIPPER_BUILD_DOOR, GRIPPER_CMD_BUILD_DOOR, 60000);
 }
 
 static void BoxGripperUp(uint8_t* data, uint8_t data_length)
@@ -380,10 +390,21 @@ static void BoxGripperDown(uint8_t* data, uint8_t data_length)
 
 static void GunFire(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. GunTask: impeller on, 2.5 s spin-up, then the magazine turns continuously.
+   *  Answers 1 at once; firing lasts until the impeller is turned off (match end, emergency stop).
+   */
+  struct terminal_response_s terminal_response;
+
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_GUN_FIRE);
+
+  gun_fire_request = 1;
+
+  terminal_response.cmd = BOARD_GUN_FIRE;
+  terminal_response.data[0] = 0x01;
+  terminal_response.data_length = 1;
+  Terminal.SendResponse(&terminal_response);
 }
 
 static void GrailGripperPlaceGrail(uint8_t* data, uint8_t data_length)
@@ -704,6 +725,31 @@ static void MagazineRelease(uint8_t* data, uint8_t data_length)
   RunMagazineCmd(BOARD_MAGAZINE_RELEASE, MAGAZINE_CMD_RELEASE, 500);
 }
 
+static void BoxGripperHome(uint8_t* data, uint8_t data_length)
+{
+  /*  No data. Up to the upper limit switch, then the start height. Answers after: 1 - done, 0 - not found, busy  */
+  (void)data;
+  (void)data_length;
+  RunGripperCmd(BOARD_BOX_GRIPPER_HOME, GRIPPER_CMD_HOME, 30000);
+}
+
+static void BoxGripperGetState(uint8_t* data, uint8_t data_length)
+{
+  /*  Response: [switch pressed, homed, height mm above the floor (int16)]. Nothing moves  */
+  struct terminal_response_s terminal_response;
+  int16_t height = BoxGripperHeightMm();
+
+  (void)data;
+  (void)data_length;
+
+  terminal_response.cmd = BOARD_BOX_GRIPPER_GET_STATE;
+  terminal_response.data[0] = BoxGripperTopSwitchPressed();
+  terminal_response.data[1] = BoxGripperHomed();
+  Word16_ToByte(&height, &terminal_response.data[2]);
+  terminal_response.data_length = 4;
+  Terminal.SendResponse(&terminal_response);
+}
+
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_PING] = Ping,
                                                                                               [BOARD_EMERGENCY_STOP] = EmergencyStop,
                                                                                               [BOARD_AX_GET_ANGLE] = AX_GetAngle,
@@ -743,7 +789,9 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_POWER_OFF_VALVES] = ValvesOff,
                                                                                               [BOARD_MAGAZINE_SET_ANGLE] = MagazineSetAngle,
                                                                                               [BOARD_MAGAZINE_GET_ANGLE] = MagazineGetAngle,
-                                                                                              [BOARD_MAGAZINE_RELEASE] = MagazineRelease
+                                                                                              [BOARD_MAGAZINE_RELEASE] = MagazineRelease,
+                                                                                              [BOARD_BOX_GRIPPER_HOME] = BoxGripperHome,
+                                                                                              [BOARD_BOX_GRIPPER_GET_STATE] = BoxGripperGetState
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

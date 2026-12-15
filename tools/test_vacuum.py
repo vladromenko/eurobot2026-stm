@@ -10,26 +10,30 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'Core/App/terminal_cmd_handlers.c').read_text()
 # Compile the pump constants, output tables and the pump handlers, with only their IO mocked.
-start = source.index('#define BOX_VALVE_RELEASE_MS')
+start = source.index('static const uint32_t pump_outputs')
 section = source[start:source.index('static void BoxGripperGetWall')]
 section += '\n'.join(re.findall(r'static void (?:BoxGripperTurnO(?:n|ff)Pumps|PowerVacuum|PumpO(?:n|ff)|ValvesO(?:n|ff))\(.*?\n\}\n', source, re.S))
+os_tasks = (ROOT / 'Core/OS_Tasks/Include/os_tasks.h').read_text()
+box_defines = '\n'.join(re.findall(r'#define BOX_\w+\s+\w+', os_tasks))
 stubs = r'''
 #include <stdint.h>
 #include <assert.h>
 #include <stdio.h>
 #include "spi_gpo_defines.h"
 #include "terminal_cmd_table.h"
+''' + box_defines + r'''
 struct terminal_response_s { uint8_t cmd, data[32], data_length; } reply;
-static uint32_t outputs, writes, valves_seen;
-static uint32_t delayed_ms;
-static void reset(uint32_t pins) { outputs &= ~pins; ++writes; }
-static void set(uint32_t pins) { outputs |= pins; ++writes; }
+static uint32_t outputs, writes;
+static uint32_t op_pins[8]; static char op_kind[8]; static int ops;   /* order of the output writes */
+static void reset(uint32_t pins) { outputs &= ~pins; ++writes; if (ops < 8) { op_pins[ops] = pins; op_kind[ops++] = 'r'; } }
+static void set(uint32_t pins) { outputs |= pins; ++writes; if (ops < 8) { op_pins[ops] = pins; op_kind[ops++] = 's'; } }
+static uint32_t delayed_ms, outputs_while_waiting;
+#define pdMS_TO_TICKS(ms) (ms)
+static void vTaskDelay(uint32_t ticks) { delayed_ms += ticks; outputs_while_waiting = outputs; }
 struct spi_gpo_s { void (*SetOutputPin)(uint32_t); void (*ResetOutputPin)(uint32_t); };
 static const struct spi_gpo_s spi = {set, reset};
 static const struct hw { const struct spi_gpo_s* spi_gpo; } hw = {&spi};
 static const struct hw* GetHwInstance(void) { return &hw; }
-#define pdMS_TO_TICKS(ms) (ms)
-static void vTaskDelay(uint32_t ticks) { delayed_ms += ticks; valves_seen = outputs; }
 static void send(struct terminal_response_s* r) { reply = *r; }
 static const struct { void (*SendResponse)(struct terminal_response_s*); } Terminal = {send};
 '''
@@ -37,29 +41,33 @@ harness = r'''
 int main(void) {
     const uint32_t pump[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
     const uint32_t valve[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
-    for (uint8_t mask = 0; mask < 16; ++mask) {
+    /* Box gripper: three pumps, bit i = pump i from the left, pairs PO1/PO2, PO3/PO4, PO5/PO6 */
+    for (uint8_t mask = 0; mask < 8; ++mask) {
         uint32_t pumps = 0, valves = 0;
-        for (int i = 0; i < 4; ++i) if (mask & (1u << i)) { pumps |= pump[i]; valves |= valve[i]; }
+        for (int i = 0; i < 3; ++i) if (mask & (1u << i)) { pumps |= pump[i]; valves |= valve[i]; }
         uint8_t data[] = {mask};
 
-        /* On: selected pumps on, their valves off, every other output (L6474 resets) untouched */
-        outputs = 0xFFFFFF & ~pumps;
+        /* On: valves closed first, then pumps on; every other output (L6474 resets, PO7/PO8) untouched */
+        outputs = 0xFFFFFF & ~pumps; ops = 0;
         BoxGripperTurnOnPumps(data, 1);
         assert(outputs == ((0xFFFFFF & ~valves) | pumps));
+        if (mask) assert(ops == 2 && op_kind[0] == 'r' && op_pins[0] == valves && op_kind[1] == 's' && op_pins[1] == pumps);
         assert(reply.cmd == BOARD_BOX_GRIPPER_TURN_ON_PUMPS && reply.data_length == 1 && reply.data[0] == 1);
 
-        /* Off: pumps off, their valves open while waiting, then closed */
-        outputs = 0xFFFFFF & ~valves; delayed_ms = 0; valves_seen = 0;
+        /* Off: pumps off first, then valves open for BOX_VALVE_RELEASE_MS, then closed again */
+        outputs = 0xFFFFFF & ~valves; ops = 0; delayed_ms = 0; outputs_while_waiting = 0;
         BoxGripperTurnOffPumps(data, 1);
+        assert(outputs == (0xFFFFFF & ~pumps & ~valves));
         if (mask) {
-            assert(delayed_ms == BOX_VALVE_RELEASE_MS);
-            assert((valves_seen & valves) == valves && (valves_seen & pumps) == 0);
+            assert(ops == 3 && op_kind[0] == 'r' && op_pins[0] == pumps && op_kind[1] == 's' && op_pins[1] == valves
+                   && op_kind[2] == 'r' && op_pins[2] == valves);
+            assert(delayed_ms == BOX_VALVE_RELEASE_MS && (outputs_while_waiting & valves) == valves
+                   && (outputs_while_waiting & pumps) == 0);
         }
-        assert(outputs == (0xFFFFFF & ~valves & ~pumps));
         assert(reply.cmd == BOARD_BOX_GRIPPER_TURN_OFF_PUMPS && reply.data[0] == 1);
     }
-    /* Malformed requests change nothing */
-    uint8_t bad[] = {16, 1};
+    /* Malformed requests change nothing: the fourth pump does not exist on the box gripper */
+    uint8_t bad[] = {8, 1};
     uint32_t before = writes;
     BoxGripperTurnOnPumps(bad, 1); assert(reply.data[0] == 0 && writes == before);
     BoxGripperTurnOffPumps(bad + 1, 0); assert(reply.data[0] == 0 && writes == before);
@@ -90,9 +98,10 @@ int main(void) {
         off[group](0, 0);
         assert(outputs == (0xFFFFFF & ~(pins[0] | pins[1] | pins[2] | pins[3])));
         before = writes;
-        on[group](bad, 1); assert(reply.data[0] == 0 && writes == before);
+        uint8_t bad_debug[] = {16};   /* the debug commands have four outputs: 0..15 */
+        on[group](bad_debug, 1); assert(reply.data[0] == 0 && writes == before);
     }
-    puts("PASS: box gripper pumps with valve vacuum release, debug pump/valve ON/OFF, 16 masks, malformed requests");
+    puts("PASS: box gripper 3 pumps (valves closed before on, opened for 300 ms after off), debug pump/valve ON/OFF, malformed requests");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-vacuum-') as tmp:

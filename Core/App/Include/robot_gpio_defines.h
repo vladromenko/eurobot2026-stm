@@ -32,6 +32,12 @@
 #define	GRAIL_BOTTOM_SWITCH_GPIO8_PD0		GPIO8_PD0
 
 
+/* Box gripper upper limit switch: homing of Stepper 1. TODO: the input and its level are not confirmed */
+#define	BOX_GRIPPER_TOP_SWITCH_GPIO_PORT	GPIOC
+#define	BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13	GPIO26_PC13
+#define	BOX_GRIPPER_TOP_SWITCH_PRESSED		0		// input level while pressed: 0 - the switch closes to GND
+
+
 /*  Specific Robot GUIDO Pins  */
 #if defined (ROBOT_GUIDO)
 
