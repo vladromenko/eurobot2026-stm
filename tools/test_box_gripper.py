@@ -166,6 +166,10 @@ static void reset_sim(void)
 
 #define H(mm) (((mm) - BOX_GRIPPER_TOP_MM) * VERTICAL_MM_TO_STEPS)   /* steps of a height above the floor */
 
+/* The start does not rotate the gripper for now (PrepareBeforeMatch): no cursor command at all */
+static int cursor_moves(void)
+{ int count = 0; for (int i = 0; i < n_events; ++i) if (!strncmp(events[i], "cursor", 6)) ++count; return count; }
+
 static int find(const char* text, int from)
 { for (int i = from; i < n_events; ++i) if (!strcmp(events[i], text)) return i; return -1; }
 
@@ -175,20 +179,19 @@ int main(void) {
     char text[48];
 
 #if !LIMIT_SWITCHES_ENABLED
-    /* No switches: nothing drives towards one or is homed; the gripper is only rotated at the start */
+    /* No switches: nothing drives towards one or is homed, the gripper is not rotated */
     reset_sim();
     switch_phys = 3000;
     rack_switch_angle = 60;
     PrepareBeforeMatch(&hw);
-    snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
-    assert(find(text, 0) >= 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    assert(cursor_moves() == 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == PINION_START_ANGLE);
     assert(BoxGripperHomed() == 0 && BoxGripperSlideHomed() == 0 && !locked);
     assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
     switch_stuck = rack_switch_stuck = 1;
     assert(BoxGripperTopSwitchPressed() == 0 && BoxGripperSlideSwitchPressed() == 0);
     /* The travel limits hold without the switches too: the power-on position is the top */
     assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
-    puts("PASS: LIMIT_SWITCHES_ENABLED 0: no homing, no switch reads, only the rotation at the start, limits kept");
+    puts("PASS: LIMIT_SWITCHES_ENABLED 0: no homing, no switch reads, no moves at the start, limits kept");
     return 0;
 #endif
 
@@ -359,15 +362,15 @@ int main(void) {
     lock_refused = 1;
     assert(HomeAndPark(&hw, 0) == 0 && n_events == 0 && ticks >= HOMING_LOCK_WAIT_MS);
 
-    /* Before the match: valves closed, pumps off, homed, gripper horizontal at the top, then the start height */
+    /* Before the match: valves closed, pumps off, homed, the start height; no rotation for now */
     reset_sim();
     switch_phys = 3000;
     outputs = pumps | valves;
     PrepareBeforeMatch(&hw);
     assert((outputs & (pumps | valves)) == 0);
     snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
-    assert(find(text, 0) >= 0 && !locked);
-    assert(BoxGripperHomed() == 1 && phys - zero == H(BOX_GRIPPER_START_MM) && find(text, 0) > find("zero 0", 0));
+    assert(cursor_moves() == 0 && !locked);
+    assert(BoxGripperHomed() == 1 && phys - zero == H(BOX_GRIPPER_START_MM));
 
     /* The switch never closes: not homed, the gripper is not rotated at an unknown height */
     reset_sim();

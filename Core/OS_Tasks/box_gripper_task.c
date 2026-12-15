@@ -502,11 +502,12 @@ static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
     hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
+    // TODO: the rotation at the start is off for now: HomeAndPark(hw, 1) and RotateGripper(hw, 1) to restore it
     if (LIMIT_SWITCHES_ENABLED) {
         HomeRack(hw);
-        HomeAndPark(hw, 1);
+        HomeAndPark(hw, 0);
     } else {
-        RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
+        // RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
     }
 }
 
