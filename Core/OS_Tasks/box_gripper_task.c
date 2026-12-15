@@ -60,7 +60,7 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
 #define CURSOR_SPEED                600
-#define CURSOR_HOR_ANGLE            50      // on the robot 140 deg turned out vertical
+#define CURSOR_HOR_ANGLE            230     // turned by 180 deg from 50: the other side of the same axis
 #define CURSOR_VERT_ANGLE           140
 
 #define PINION_SPEED                800
