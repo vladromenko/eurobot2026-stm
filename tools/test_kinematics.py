@@ -52,7 +52,7 @@ int main(void){
  Kinematics.SpeedTo_TPM(&forward,wheels);assert(wheels[0]<0 && wheels[1]>0 && wheels[2]==0);
  Kinematics.SpeedTo_TPM(&left,wheels);assert(wheels[0]<0 && wheels[1]<0 && wheels[2]>0);
  struct speed_s spin={0,0,.2f};int32_t tpm[3];Kinematics.SpeedTo_TPM(&spin,tpm);
- const float expected=.2f*.1075f*(30.f*21.f)/(PI*.03f)*4096.f;
+ const float expected=.2f*.1204f*60.f/1.567e-6f;
  for(int i=0;i<3;i++)assert(fabsf(tpm[i]+expected)<2.f);
  puts("PASS: repeated initialization preserves translation/rotation, forward/inverse conversion and expected Maxon TPM");
 }

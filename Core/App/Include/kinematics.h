@@ -38,6 +38,7 @@ struct coord_s{
   float phi;
 };
 
+int KinematicsDeltaPlausible(const int32_t ticks[3], uint32_t dt_ms);
 void SpeedTo_TPM_2(struct speed_s* speed, int32_t* tpm);
 
 struct kinematics_s{
