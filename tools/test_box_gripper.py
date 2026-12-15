@@ -41,7 +41,8 @@ static float base_x, base_speed;
 static int drive_blocked;
 static TickType_t xTaskGetTickCount(void) { return ticks; }
 static void stepper_advance(TickType_t t);
-static void vTaskDelay(TickType_t t) { ticks += t; if (!drive_blocked) base_x += base_speed * t / 1000.0f; stepper_advance(t); }
+static void pinion_advance(TickType_t t);
+static void vTaskDelay(TickType_t t) { ticks += t; if (!drive_blocked) base_x += base_speed * t / 1000.0f; stepper_advance(t); pinion_advance(t); }
 
 struct speed_s { float dx, dy, dphi; };
 struct coord_s { float x, y, phi; };
@@ -73,13 +74,31 @@ static void s_step(enum l6474h_motor_s m, int32_t target, uint32_t e, uint32_t w
 { (void)m; (void)e; (void)w; (void)r; event("stepper to %d", target); target_phys = target + zero; }
 #define position (phys - zero)
 
-/* Upper limit switch: pressed at or above switch_phys, or stuck */
+/* Upper limit switch: pressed at or above switch_phys, or stuck.
+   Rack switch: pressed while the pinion angle is at or below rack_switch_angle, or stuck */
 static int32_t switch_phys = 1 << 30;
 static int switch_stuck;
-#define LL_GPIO_IsInputPinSet(port, pin) (!(switch_stuck || phys >= switch_phys) == !BOX_GRIPPER_TOP_SWITCH_PRESSED ? 1 : 0)
+static int32_t pinion_now, pinion_goal, rack_switch_angle = -1000;
+static int rack_switch_stuck;
+#ifndef LIMIT_SWITCHES_ENABLED
+#define LIMIT_SWITCHES_ENABLED 1
+#endif
 #define BOX_GRIPPER_TOP_SWITCH_GPIO_PORT 0
-#define BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13 0
+#define BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13 1
 #define BOX_GRIPPER_TOP_SWITCH_PRESSED 0
+#define BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT 0
+#define BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1 2
+#define BOX_GRIPPER_SLIDE_SWITCH_PRESSED 0
+static uint32_t LL_GPIO_IsInputPinSet(int port, uint32_t pin)
+{
+    int pressed;
+    (void)port;
+    if (pin == BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1)
+        return !(rack_switch_stuck || pinion_now <= rack_switch_angle) == !BOX_GRIPPER_SLIDE_SWITCH_PRESSED;
+    assert(pin == BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13);
+    pressed = switch_stuck || phys >= switch_phys;
+    return !pressed == !BOX_GRIPPER_TOP_SWITCH_PRESSED;
+}
 #define Stepper stepper
 static uint8_t s_trylock(enum l6474h_motor_s m) { (void)m; if (lock_refused) return 0; assert(!locked); locked = 1; return 1; }
 static void s_unlock(enum l6474h_motor_s m) { (void)m; assert(locked); locked = 0; }
@@ -103,7 +122,7 @@ static void out_reset(uint32_t pins) { outputs &= ~pins; event("reset 0x%x", (in
 struct spi_gpo_s { void (*SetOutputPin)(uint32_t); void (*ResetOutputPin)(uint32_t); };
 static const struct spi_gpo_s spi_gpo = {out_set, out_reset};
 
-/* Dynamixels: a goal angle is reached at once; the wall sequences must not use them */
+/* Dynamixels: a goal angle is reached at once, except the pinion: PINION_DEG_PER_MS while the time goes */
 typedef int USART_TypeDef;
 enum bus_devices_e { GRIPPER_TOP, GRIPPER_BOTTOM, GRIPPER_CURSOR, GRIPPER_PINION, BUS_DEVICES_NUMBER };
 struct bus_device_s { USART_TypeDef* usart; uint8_t id; };
@@ -112,8 +131,17 @@ static uint16_t dxl_angle[256];
 static int dxl_calls, pinion_read_error;
 static void d_speed(USART_TypeDef* u, uint8_t id, int16_t s) { (void)u; (void)id; (void)s; ++dxl_calls; }
 static void d_torque(USART_TypeDef* u, uint8_t id) { (void)u; (void)id; ++dxl_calls; }
-static void d_angle(USART_TypeDef* u, uint8_t id, uint16_t a) { (void)u; ++dxl_calls; dxl_angle[id] = a; event(id == 13 ? "cursor %d" : "pinion %d", a); }
-static uint8_t d_get(USART_TypeDef* u, uint8_t id, uint16_t* a) { (void)u; ++dxl_calls; *a = dxl_angle[id]; return id == 106 && pinion_read_error; }
+#define PINION_DEG_PER_MS 1
+static void pinion_advance(TickType_t t)
+{
+    int32_t step = (int32_t)t * PINION_DEG_PER_MS;
+    if (pinion_goal > pinion_now) pinion_now = (pinion_goal - pinion_now > step) ? pinion_now + step : pinion_goal;
+    else pinion_now = (pinion_now - pinion_goal > step) ? pinion_now - step : pinion_goal;
+}
+static void d_angle(USART_TypeDef* u, uint8_t id, uint16_t a)
+{ (void)u; ++dxl_calls; dxl_angle[id] = a; if (id == 106) pinion_goal = a; event(id == 13 ? "cursor %d" : "pinion %d", a); }
+static uint8_t d_get(USART_TypeDef* u, uint8_t id, uint16_t* a)
+{ (void)u; ++dxl_calls; *a = id == 106 ? (uint16_t)pinion_now : dxl_angle[id]; return id == 106 && pinion_read_error; }
 struct dynamixel_ax_s {
   void (*SetMovingSpeed)(USART_TypeDef*, uint8_t, int16_t); void (*TorqueEnable)(USART_TypeDef*, uint8_t);
   void (*SetAngle)(USART_TypeDef*, uint8_t, uint16_t); uint8_t (*GetAngle)(USART_TypeDef*, uint8_t, uint16_t*);
@@ -132,6 +160,8 @@ harness = r'''
 static void reset_sim(void)
 { n_events = 0; ticks = 0; base_x = 0; base_speed = 0; phys = zero = target_phys = 0; outputs = 0;
   switch_phys = 1 << 30; switch_stuck = 0;
+  pinion_now = pinion_goal = PINION_START_ANGLE; rack_switch_angle = -1000; rack_switch_stuck = 0;
+  pinion_middle_angle = PINION_START_ANGLE; rack_homed = 0;
   locked = lock_refused = move_blocked = drive_blocked = 0; dxl_calls = pinion_read_error = 0; }
 
 #define H(mm) (((mm) - BOX_GRIPPER_TOP_MM) * VERTICAL_MM_TO_STEPS)   /* steps of a height above the floor */
@@ -143,6 +173,24 @@ int main(void) {
     const uint32_t pumps = SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_5;
     const uint32_t valves = SPI_POWER_OUTPUT_2 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_6;
     char text[48];
+
+#if !LIMIT_SWITCHES_ENABLED
+    /* No switches: nothing drives towards one or is homed; the gripper is only rotated at the start */
+    reset_sim();
+    switch_phys = 3000;
+    rack_switch_angle = 60;
+    PrepareBeforeMatch(&hw);
+    snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
+    assert(find(text, 0) >= 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    assert(BoxGripperHomed() == 0 && BoxGripperSlideHomed() == 0 && !locked);
+    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    switch_stuck = rack_switch_stuck = 1;
+    assert(BoxGripperTopSwitchPressed() == 0 && BoxGripperSlideSwitchPressed() == 0);
+    /* The travel limits hold without the switches too: the power-on position is the top */
+    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
+    puts("PASS: LIMIT_SWITCHES_ENABLED 0: no homing, no switch reads, only the rotation at the start, limits kept");
+    return 0;
+#endif
 
     /* Whole GET_WALL in order, starting above the boxes so step 1 really moves */
     reset_sim();
@@ -326,7 +374,68 @@ int main(void) {
     PrepareBeforeMatch(&hw);
     assert(BoxGripperHomed() == 0 && find("zero 0", 0) < 0 && find(text, 0) < 0 && !locked);
 
-    puts("PASS: GET_WALL, PUT_WALL, BUILD_DOOR step order; homing by the upper switch, start preparation");
+    /* Rack: towards the switch side, stop on the switch, then RACK_LENGTH_MM / 2 away from it */
+    const int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
+    const int32_t away = RACK_SWITCH_SIDE_ANGLE == 0 ? 1 : -1;
+    assert(RACK_SWITCH_SIDE_ANGLE == 0);   /* the simulated switch is on the small angles */
+    reset_sim();
+    pinion_now = pinion_goal = 200;
+    rack_switch_angle = 60;
+    assert(HomeRack(&hw) == 1 && BoxGripperSlideHomed() == 1);
+    assert(pinion_middle_angle >= 60 + away * half - 3 && pinion_middle_angle <= 60 + away * half);
+    vTaskDelay(100);   /* the move is reported within ANGLE_TOLERANCE, the pinion gets there just after */
+    assert(pinion_now == pinion_middle_angle);
+    assert(SlideGripper(&hw, 10) == 1); vTaskDelay(100);
+    assert(pinion_now == pinion_middle_angle + (int32_t)(10 * PINION_MM_TO_DEG));
+    assert(SlideGripper(&hw, 0) == 1); vTaskDelay(100);
+    assert(pinion_now == pinion_middle_angle);
+
+    /* Started on the switch: away by RACK_HOMING_CLEAR_MM first */
+    reset_sim();
+    pinion_now = pinion_goal = 50;
+    rack_switch_angle = 60;
+    assert(HomeRack(&hw) == 1 && pinion_middle_angle <= 60 + half && pinion_middle_angle >= 60 + half - 3);
+
+    /* No switch: the pinion stops where the timeout found it, not homed, the middle is unchanged */
+    reset_sim();
+    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0 && pinion_middle_angle == PINION_START_ANGLE);
+    assert(pinion_goal == pinion_now);
+
+    /* Stuck switch or a wrong input level: nothing is homed */
+    reset_sim();
+    rack_switch_stuck = 1;
+    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0 && pinion_middle_angle == PINION_START_ANGLE);
+
+    /* RACK_LENGTH_MM does not fit: the switch is found, the middle would be out of 0..300 */
+    reset_sim();
+    pinion_now = pinion_goal = 300;
+    rack_switch_angle = 300 - half / 2;
+    {
+        int32_t middle = rack_switch_angle + half;
+        if (middle > PINION_MAX_ANGLE)
+            assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0);
+    }
+
+    /* Before the match: the rack first (no Stepper 1 move before it), then the height */
+    reset_sim();
+    switch_phys = 3000;
+    rack_switch_angle = 60;
+    PrepareBeforeMatch(&hw);
+    assert(BoxGripperSlideHomed() == 1 && BoxGripperHomed() == 1 && pinion_now == pinion_middle_angle);
+    snprintf(text, sizeof(text), "pinion %d", (int)pinion_middle_angle);
+    assert(find(text, 0) >= 0 && find(text, 0) < find("zero 0", 0));
+
+    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the switch, the rack within half its length */
+    reset_sim();
+    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
+    assert(MoveVerticalTo(&hw, -1000000) == 1 && position == -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS);
+    assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(300);
+    assert(pinion_now == PINION_START_ANGLE + half);
+    assert(SlideGripperBy(&hw, -1000) == 1); vTaskDelay(300);
+    assert(pinion_now == PINION_START_ANGLE - half);
+
+    puts("PASS: GET_WALL, PUT_WALL, BUILD_DOOR step order; homing by the upper switch and the rack switch, "
+         "start preparation, travel limits");
 }
 '''
 
@@ -339,7 +448,10 @@ with tempfile.TemporaryDirectory(prefix='eurobot-box-gripper-') as tmp:
     source = (ROOT / 'Core/OS_Tasks/box_gripper_task.c').read_text()
     (folder / 'test.c').write_text(stubs + source + harness)
     binary = folder / 'test'
-    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function',
-                    '-Wno-unused-variable', '-Wno-unused-parameter', '-I', str(folder), '-I', str(ROOT / 'Core/BSP/Include'),
-                    str(folder / 'test.c'), '-o', str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
+    # Both LIMIT_SWITCHES_ENABLED values: with the switches and without them (not connected yet)
+    for switches in ('1', '0'):
+        subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function',
+                        '-Wno-unused-variable', '-Wno-unused-parameter', f'-DLIMIT_SWITCHES_ENABLED={switches}',
+                        '-I', str(folder), '-I', str(ROOT / 'Core/BSP/Include'),
+                        str(folder / 'test.c'), '-o', str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)

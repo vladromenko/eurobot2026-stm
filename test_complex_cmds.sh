@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Test the main API commands (tools/complex_cmds.py) on the board over USART1, one by one or as a chain.
-# Usage: ./test_complex_cmds.sh [/dev/PORT] COMMAND [ARG] [COMMAND [ARG] ...]; the USB-UART adapter is found automatically.
+# Usage: ./test_complex_cmds.sh [/dev/PORT] [COMMAND [ARG] ...]; the USB-UART adapter is found automatically.
 # The chain stops at the first failed command.
-#   ./test_complex_cmds.sh                          list of the commands
+#   ./test_complex_cmds.sh                          keyboard: 1 get-wall, 2 put-wall, 3 build-door, 4/5 pumps on/off,
+#                                                   6/7 rotate vertical/horizontal, 8/9 up/down, 0 EMERGENCY STOP,
+#                                                   h home, s state, g gun-fire, w/e wall get/put, p place-grail,
+#                                                   i imu, c coord, n ping, ? keys, x exit
+#   ./test_complex_cmds.sh --list                   list of the commands and keys
 #   ./test_complex_cmds.sh state                    upper limit switch, homed, gripper height
 #   ./test_complex_cmds.sh home                     home the box gripper height by the upper limit switch
 #   ./test_complex_cmds.sh up rotate 0 rotate 1 down
@@ -12,7 +16,8 @@
 #   ./test_complex_cmds.sh build-door
 #   ./test_complex_cmds.sh gun-fire wait 5 stop     fire for 5 s, then the emergency stop
 #   ./test_complex_cmds.sh coord wall-get coord     wall gripper: open, 2 cm forward, close
-#   ./test_complex_cmds.sh place-grail wall-put     stubs: answer 0
+#   ./test_complex_cmds.sh place-grail              grab the grail, lift it to the top, put it on the table
+#   ./test_complex_cmds.sh wall-put                 stub: answers 0
 #   ./test_complex_cmds.sh imu
 #   ./test_complex_cmds.sh stop                     EMERGENCY STOP
 set -euo pipefail
@@ -28,12 +33,9 @@ fi
 # macOS ships bash 3.2, where an empty "$@" is an unbound variable under set -u.
 for arg in ${@+"$@"}; do
     case "$arg" in
-        --help|-h|--port|--port=*) exec "$PYTHON" "$TOOL" "$@" ;;
+        --help|-h|--list|--port|--port=*) exec "$PYTHON" "$TOOL" "$@" ;;
     esac
 done
-if [[ $# -eq 0 ]]; then
-    exec "$PYTHON" "$TOOL"
-fi
 
 find_port
-exec "$PYTHON" "$TOOL" --port "$PORT" "$@"
+exec "$PYTHON" "$TOOL" --port "$PORT" ${@+"$@"}

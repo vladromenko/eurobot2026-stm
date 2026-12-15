@@ -60,6 +60,10 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRAIL_LIFT_UP               1
 #define GRAIL_LIFT_DOWN             2
 
+/* grail_cmd values (grail_gripper_task.c) */
+#define GRAIL_CMD_NONE              0
+#define GRAIL_CMD_PLACE             1
+
 /* gripper_cmd values */
 #define GRIPPER_CMD_NONE            0
 #define GRIPPER_CMD_TOGGLE          1
@@ -98,6 +102,8 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 /* Box gripper height (box_gripper_task.c) */
 uint8_t BoxGripperTopSwitchPressed(void);
 uint8_t BoxGripperHomed(void);
+uint8_t BoxGripperSlideSwitchPressed(void);
+uint8_t BoxGripperSlideHomed(void);
 int16_t BoxGripperHeightMm(void);
 /* Drive along the robot x axis by the odometry, speed > 0 forward; 1 - the distance is reached (box_gripper_task.c) */
 uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms);

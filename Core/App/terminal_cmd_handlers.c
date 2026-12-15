@@ -50,6 +50,8 @@ extern volatile uint8_t gripper_cmd;
 extern volatile uint8_t gripper_cmd_status;
 extern volatile uint8_t wall_gripper_cmd;
 extern volatile uint8_t wall_gripper_cmd_status;
+extern volatile uint8_t grail_cmd;
+extern volatile uint8_t grail_cmd_status;
 extern uint8_t gripper_height;
 extern uint8_t cursor_pos;
 extern int32_t rack_distance_mm;
@@ -268,16 +270,6 @@ static void RunWallGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeou
   RunTaskCmd(&wall_gripper_cmd, &wall_gripper_cmd_status, terminal_cmd, cmd, timeout_ms);
 }
 
-/* Answer of a sequence that is not written yet: nothing moves */
-static void NotImplemented(uint8_t cmd)
-{
-  struct terminal_response_s terminal_response;
-  terminal_response.cmd = cmd;
-  terminal_response.data[0] = 0x00;
-  terminal_response.data_length = 1;
-  Terminal.SendResponse(&terminal_response);
-}
-
 /*  Box gripper  ------------------------------------------------------------*/
 
 /* BOX_GRIPPER_UP_MM / DOWN_MM, BOX_GRIPPER_PUMPS and BOX_VALVE_RELEASE_MS are in os_tasks.h:
@@ -425,10 +417,14 @@ static void GunFire(uint8_t* data, uint8_t data_length)
 
 static void GrailGripperPlaceGrail(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. GrailGripperTask: pick open, both lifts down, grab, stepper lift up, table under the grail,
+   *  both lifts up to their switches, down onto the table, release, back up.
+   *  Answers after the sequence: 1 - done, 0 - lifts not homed, a step failed, timeout or busy.
+   */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_GRAIL_GRIPPER_PLACE_GRAIL);
+  RunTaskCmd(&grail_cmd, &grail_cmd_status, BOARD_GRAIL_GRIPPER_PLACE_GRAIL, GRAIL_CMD_PLACE, 60000);
 }
 
 static void GetImu(uint8_t* data, uint8_t data_length)
@@ -772,7 +768,8 @@ static void BoxGripperHome(uint8_t* data, uint8_t data_length)
 
 static void BoxGripperGetState(uint8_t* data, uint8_t data_length)
 {
-  /*  Response: [switch pressed, homed, height mm above the floor (int16)]. Nothing moves  */
+  /*  Response: [upper switch pressed, height homed, height mm above the floor (int16),
+   *  rack switch pressed, rack homed]. Nothing moves  */
   struct terminal_response_s terminal_response;
   int16_t height = BoxGripperHeightMm();
 
@@ -783,7 +780,9 @@ static void BoxGripperGetState(uint8_t* data, uint8_t data_length)
   terminal_response.data[0] = BoxGripperTopSwitchPressed();
   terminal_response.data[1] = BoxGripperHomed();
   Word16_ToByte(&height, &terminal_response.data[2]);
-  terminal_response.data_length = 4;
+  terminal_response.data[4] = BoxGripperSlideSwitchPressed();
+  terminal_response.data[5] = BoxGripperSlideHomed();
+  terminal_response.data_length = 6;
   Terminal.SendResponse(&terminal_response);
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test cup toggles through the real RC-servo conversion with mocked PWM IO."""
+"""Test the grail pick / table toggles through the real RC-servo conversion with mocked PWM IO."""
 from pathlib import Path
 import os
 import re
@@ -9,8 +9,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'Core/OS_Tasks/grail_gripper_task.c').read_text()
-constants = '\n'.join(re.findall(r'^#define GRAIL_(?:PICK|SHELF|SERVO)_[^\n]+', source, re.M))
-toggle = 'static void ToggleServo' + source.split('static void ToggleServo', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+constants = '\n'.join(re.findall(r'^#define GRAIL_(?:PICK|TABLE|SERVO)_[^\n]+', source, re.M))
+toggle = ''.join('static void ' + name + source.split('static void ' + name, 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+                 for name in ('SetServo', 'ToggleServo'))
 pwm_header = r'''
 #ifndef PWM_STUB_H
 #define PWM_STUB_H
@@ -33,25 +34,25 @@ harness = r'''
 #include "pwm.h"
 static uint32_t pulse[8] = {0};
 static uint32_t arr(enum pwm_group_e group) { assert(group == PWM_GROUP_5678); return 19999; }
-static void set(enum pwm_output_e out, uint32_t value) { assert(out == P5 || out == P6); pulse[out] = value; }
+static void set(enum pwm_output_e out, uint32_t value) { assert(out == P5 || out == P6 || out == P7); pulse[out] = value; }
 static void frequency(enum pwm_group_e group, uint32_t hz) { assert(group == PWM_GROUP_5678 && hz == 50); }
-static void enable(enum pwm_output_e out) { assert(out == P5 || out == P6); }
+static void enable(enum pwm_output_e out) { assert(out == P5 || out == P6 || out == P7); }
 const struct pwm_s PWM = {arr,set,frequency,enable,enable};
 #include RC_SOURCE
 '''
 main = r'''
 int main(void) {
- uint8_t pick = GRAIL_SERVO_START_ANGLE, shelf = GRAIL_SERVO_START_ANGLE;
- assert(GRAIL_PICK_SERVO_CH == RC_SERVO_6 && GRAIL_SHELF_SERVO_CH == RC_SERVO_5);
+ uint8_t pick = GRAIL_SERVO_START_ANGLE, table = GRAIL_SERVO_START_ANGLE;
+ assert(GRAIL_PICK_SERVO_CH == RC_SERVO_5 && GRAIL_TABLE_SERVO_CH == RC_SERVO_6 && GRAIL_SERVO_LIFT_CH == RC_SERVO_7);
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 0 && pulse[P6] == 2500);
- ToggleServo(GRAIL_SHELF_SERVO_CH,GRAIL_SHELF_CLOSED_ANGLE,GRAIL_SHELF_OPEN_ANGLE,&shelf);
+ assert(pulse[P5] == 2500 && pulse[P6] == 0);
+ ToggleServo(GRAIL_TABLE_SERVO_CH,GRAIL_TABLE_AWAY_ANGLE,GRAIL_TABLE_UNDER_ANGLE,&table);
  assert(pulse[P5] == 2500 && pulse[P6] == 2500);
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 2500 && pulse[P6] == 500);
- ToggleServo(GRAIL_SHELF_SERVO_CH,GRAIL_SHELF_CLOSED_ANGLE,GRAIL_SHELF_OPEN_ANGLE,&shelf);
- assert(pulse[P5] == 500 && pulse[P6] == 500 && pulse[P8] == 0);
- puts("PASS: cup toggles PWM5/PWM6 independently, retained 500..2500 us, PWM8 untouched");
+ assert(pulse[P5] == 500 && pulse[P6] == 2500);
+ ToggleServo(GRAIL_TABLE_SERVO_CH,GRAIL_TABLE_AWAY_ANGLE,GRAIL_TABLE_UNDER_ANGLE,&table);
+ assert(pulse[P5] == 500 && pulse[P6] == 500 && pulse[P7] == 0 && pulse[P8] == 0);
+ puts("PASS: grail pick PWM5 / table PWM6 toggle independently, retained 500..2500 us, PWM7/PWM8 untouched");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-cup-') as tmp:

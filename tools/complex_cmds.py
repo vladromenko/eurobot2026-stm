@@ -2,13 +2,17 @@
 """Send the main API commands of terminal_cmd_table.h one by one and print the answers.
 
 Usage: tools/complex_cmds.py --port /dev/PORT COMMAND [ARG] [COMMAND [ARG] ...]
-Commands run in the given order; the chain stops at the first failed one. Without commands - the list.
+Commands run in the given order; the chain stops at the first failed one.
+Without commands - keyboard mode: one key runs one command (see KEYS), --list - the list of commands.
 Example: tools/complex_cmds.py --port /dev/ttyUSB0 state pumps-on 7 wait 2 pumps-off 7
 """
 import argparse
 import struct
+import select
 import sys
+import termios
 import time
+import tty
 
 from teleop import BOARD_GET_COORD, SEQUENCES, Robot
 
@@ -17,7 +21,6 @@ BOARD_BOX_GRIPPER_TURN_OFF_PUMPS = 0x0D
 BOARD_BOX_GRIPPER_ROTATE = 0x0E
 BOARD_BOX_GRIPPER_UP = 0x10
 BOARD_BOX_GRIPPER_DOWN = 0x11
-BOARD_GRAIL_GRIPPER_PLACE_GRAIL = 0x13
 BOARD_WALL_GRIPPER_GET_WALL = 0x15
 BOARD_WALL_GRIPPER_PUT_WALL = 0x16
 
@@ -98,7 +101,8 @@ COMMANDS = {
     'up': (None, lambda r: status(r, BOARD_BOX_GRIPPER_UP, timeout=6.0), '0x10 гриппер коробок вверх'),
     'down': (None, lambda r: status(r, BOARD_BOX_GRIPPER_DOWN, timeout=6.0), '0x11 гриппер коробок вниз'),
     'gun-fire': (None, lambda r: sequence(r, 'gun-fire'), '0x12 стрельба до конца матча / stop'),
-    'place-grail': (None, lambda r: stub(r, BOARD_GRAIL_GRIPPER_PLACE_GRAIL), '0x13 поставить грааль (заглушка)'),
+    'place-grail': (None, lambda r: sequence(r, 'place-grail'),
+                    '0x13 грааль: схватить, поднять до концевиков, поставить на столик (до ~60 с)'),
     'imu': (None, lambda r: r.get_imu(), '0x14 IMU: ускорения, скорости, температура'),
     'wall-get': (None, lambda r: status(r, BOARD_WALL_GRIPPER_GET_WALL, timeout=11.0),
                  '0x15 гриппер стен: открыть PWM1/2, 2 см вперёд, закрыть'),
@@ -107,6 +111,80 @@ COMMANDS = {
     'state': (None, lambda r: r.box_gripper_state(), '0x2B концевик, калибровка, высота гриппера коробок'),
     'wait': (seconds, wait, 'SEC   пауза между командами, на плату ничего не шлёт'),
 }
+
+
+# Keyboard mode: key: (command, argument)
+KEYS = {
+    '1': ('get-wall', None),
+    '2': ('put-wall', None),
+    '3': ('build-door', None),
+    '4': ('pumps-on', 7),
+    '5': ('pumps-off', 7),
+    '6': ('rotate', 0),
+    '7': ('rotate', 1),
+    '8': ('up', None),
+    '9': ('down', None),
+    '0': ('stop', None),
+    'h': ('home', None),
+    's': ('state', None),
+    'g': ('gun-fire', None),
+    'w': ('wall-get', None),
+    'e': ('wall-put', None),
+    'p': ('place-grail', None),
+    'i': ('imu', None),
+    'c': ('coord', None),
+    'n': ('ping', None),
+}
+
+
+def title_of(name, argument):
+    return name if argument is None else f'{name} {argument}'
+
+
+def run(robot, name, argument):
+    """Runs one command and prints the answer; returns False if it failed."""
+    action = COMMANDS[name][1]
+    begin = time.monotonic()
+    try:
+        result = action(robot) if argument is None else action(robot, argument)
+    except RuntimeError as error:
+        print(f'FAIL {title_of(name, argument)}: {error} [{time.monotonic() - begin:.1f} с]', flush=True)
+        robot.port.reset_input_buffer()
+        return False
+    print(f'OK   {title_of(name, argument)}: {result} [{time.monotonic() - begin:.1f} с]', flush=True)
+    return True
+
+
+def keys_help():
+    lines = ['Клавиши (команда выполняется до ответа платы, нажатия во время неё пропускаются):']
+    lines += [f'  {key}  {title_of(name, argument):<13}{COMMANDS[name][2]}' for key, (name, argument) in KEYS.items()]
+    lines += ['  ?  эта подсказка', '  x, q, Esc, Ctrl+C  выход']
+    return '\n'.join(lines)
+
+
+def keyboard(robot):
+    """One key - one command. The terminal is in cbreak mode: keys are read without Enter."""
+    if not sys.stdin.isatty():
+        raise RuntimeError('режим клавиатуры нужен терминал; команды можно передать аргументами, см. --list')
+    print(keys_help(), flush=True)
+    saved = termios.tcgetattr(sys.stdin)
+    try:
+        tty.setcbreak(sys.stdin.fileno())
+        while True:
+            key = sys.stdin.read(1).lower()
+            if key in ('x', 'q', '\x1b'):
+                return
+            if key == '?':
+                print(keys_help(), flush=True)
+            elif key in KEYS:
+                run(robot, *KEYS[key])
+                # The terminal task answers only after the sequence: keys pressed meanwhile are dropped
+                while select.select([sys.stdin], [], [], 0)[0]:
+                    sys.stdin.read(1)
+            elif key.strip():
+                print(f'клавиша {key!r} не назначена, ? - подсказка', flush=True)
+    finally:
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
 
 
 def usage():
@@ -143,10 +221,10 @@ def main():
     parser.add_argument('--port')
     parser.add_argument('--baudrate', type=int, default=921600)
     parser.add_argument('--timeout', type=float, default=0.3, help='ожидание ответа быстрых команд, с')
-    parser.add_argument('-h', '--help', action='store_true')
+    parser.add_argument('-h', '--help', '--list', dest='help', action='store_true')
     args, words = parser.parse_known_args()
-    if args.help or not words:
-        print(usage())
+    if args.help:
+        print(usage() + '\n\n' + keys_help())
         return
     try:
         chain = parse_chain(words)
@@ -160,16 +238,12 @@ def main():
                        timeout=0.01, write_timeout=1, xonxoff=False, rtscts=False, dsrdtr=False) as port:
         port.reset_input_buffer()
         robot = Robot(port, args.timeout)
+        if not chain:
+            keyboard(robot)
+            return
         for name, argument in chain:
-            title = name if argument is None else f'{name} {argument}'
-            action = COMMANDS[name][1]
-            begin = time.monotonic()
-            try:
-                result = action(robot) if argument is None else action(robot, argument)
-            except RuntimeError as error:
-                print(f'FAIL {title}: {error} [{time.monotonic() - begin:.1f} с]', flush=True)
+            if not run(robot, name, argument):
                 sys.exit(1)
-            print(f'OK   {title}: {result} [{time.monotonic() - begin:.1f} с]', flush=True)
 
 
 if __name__ == '__main__':

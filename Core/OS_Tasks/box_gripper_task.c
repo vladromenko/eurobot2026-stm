@@ -33,13 +33,17 @@
 #include "robot_gpio_defines.h"
 #include "stm32f4xx_ll_gpio.h"
 
+#if !defined(LIMIT_SWITCHES_ENABLED)
+#error "LIMIT_SWITCHES_ENABLED is not defined (robot_gpio_defines.h)"
+#endif
+
 /* Set by the terminal commands, gripper_cmd is cleared by the task when done */
 uint8_t gripper_state;                      // BOARD_TOGGLE_GRIPPER: 0 - close, 1 - cycle
 volatile uint8_t gripper_cmd = GRIPPER_CMD_NONE;
 volatile uint8_t gripper_cmd_status = 0;    // 1 - reached, 0 - timeout, bus error or the other stepper is moving
 uint8_t gripper_height;                     // mm from the power-on position
 uint8_t cursor_pos;                         // 1 - horizontal, otherwise vertical
-int32_t rack_distance_mm;                   // from the start position of the pinion
+int32_t rack_distance_mm;                   // from the middle of the rack (before its homing - from PINION_START_ANGLE)
 
 #define TASK_STACK_SIZE             512
 
@@ -51,14 +55,26 @@ int32_t rack_distance_mm;                   // from the start position of the pi
 #define VERTICAL_WORKING_DIV        10
 #define VERTICAL_RAMP_MS            200
 #define VERTICAL_TIMEOUT_MS         4000    // the terminal handler waits a bit longer
+/* Travel limit: Stepper 1 never goes above the upper switch (position 0) or more than this below it.
+   Before homing the power-on position is taken for the switch. TODO: not measured */
+#define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
 #define CURSOR_SPEED                600
 #define CURSOR_HOR_ANGLE            140
 #define CURSOR_VERT_ANGLE           50
 
 #define PINION_SPEED                800
-#define PINION_START_ANGLE          148
+#define PINION_START_ANGLE          148     // the middle of the rack until it is homed
 #define PINION_MM_TO_DEG            3.979f
+#define PINION_MAX_ANGLE            300
+
+/* Rack homing by its limit switch at one end, then the middle of the rack. The pinion stays in joint mode:
+   the whole travel fits in its 0..300 deg (75 mm). TODO: the switch side and the rack length are not set */
+#define RACK_LENGTH_MM              60      // the travel from the switch to the other end; the middle is half of it
+#define RACK_SWITCH_SIDE_ANGLE      0       // the pinion angle towards the switch: 0 - smaller angles (left), 300 - right
+#define RACK_HOMING_SPEED           150     // slow, AX moving speed units
+#define RACK_HOMING_CLEAR_MM        5       // moves away first if the switch is already pressed
+#define RACK_HOMING_TIMEOUT_MS      8000    // 300 deg at the homing speed takes ~6 s
 
 #define ANGLE_TIMEOUT_MS            1500
 #define ANGLE_TOLERANCE             10
@@ -68,7 +84,7 @@ int32_t rack_distance_mm;                   // from the start position of the pi
 #define HOMING_CLEAR_MM             5       // moves down first if the switch is already pressed
 #define HOMING_WORKING_DIV          20      // slower than a normal move
 #define HOMING_TIMEOUT_MS           20000
-#define HOMING_LOCK_WAIT_MS         15000   // the grail lift may hold Stepper 1 at startup
+#define HOMING_LOCK_WAIT_MS         30000   // the grail lift homes at startup too (up to ~22 s)
 
 /* BOARD_BOX_GRIPPER_GET_WALL / PUT_WALL. TODO: the heights are not set yet, mm above the floor */
 #define WALL_PICK_HEIGHT_MM         0       // get, step 1: the height of the boxes
@@ -98,17 +114,44 @@ static StackType_t stack_buffer[TASK_STACK_SIZE];
 static StaticTask_t task_buffer;
 
 static volatile uint8_t homed;  // 1 - the stepper position is tied to the upper limit switch
+static volatile uint8_t rack_homed;                         // 1 - pinion_middle_angle is measured from the switch
+static int32_t pinion_middle_angle = PINION_START_ANGLE;   // the pinion angle in the middle of the rack
+
+/* Rack travel limit: RACK_LENGTH_MM / 2 each way from the middle, and the pinion 0..300 deg */
+static int32_t RackLimit(int32_t angle)
+{
+    int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
+
+    if (angle < pinion_middle_angle - half) angle = pinion_middle_angle - half;
+    if (angle > pinion_middle_angle + half) angle = pinion_middle_angle + half;
+    if (angle < 0) angle = 0;
+    if (angle > PINION_MAX_ANGLE) angle = PINION_MAX_ANGLE;
+    return angle;
+}
 
 
 uint8_t BoxGripperTopSwitchPressed(void)
 {
-    return (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13) ? 1 : 0)
+    return LIMIT_SWITCHES_ENABLED &&
+           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13) ? 1 : 0)
            == BOX_GRIPPER_TOP_SWITCH_PRESSED;
 }
 
 uint8_t BoxGripperHomed(void)
 {
     return homed;
+}
+
+uint8_t BoxGripperSlideSwitchPressed(void)
+{
+    return LIMIT_SWITCHES_ENABLED &&
+           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT, BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1) ? 1 : 0)
+           == BOX_GRIPPER_SLIDE_SWITCH_PRESSED;
+}
+
+uint8_t BoxGripperSlideHomed(void)
+{
+    return rack_homed;
 }
 
 /* Position 0 of Stepper 1 is the upper limit switch (after homing) or the power-on position (before it) */
@@ -155,12 +198,18 @@ static uint8_t SetDynamixelAngle(const struct hw_instance_s* hw, enum bus_device
 }
 
 /* Lowering uses a lower current, the driver is disabled after the move */
+/* Every move of Stepper 1 except the homing search goes through here: the target is kept within
+   [-VERTICAL_TRAVEL_MM, 0] from the upper switch */
 static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_position)
 {
     int32_t current_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
     TickType_t start_time;
     uint8_t reached;
 
+    if (target_position > 0)
+        target_position = 0;
+    if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
+        target_position = -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS;
     if (target_position == current_position) {
         return 1;
     }
@@ -200,6 +249,8 @@ static uint8_t Home(const struct hw_instance_s* hw)
     uint8_t found = 0;
 
     homed = 0;
+    if (!LIMIT_SWITCHES_ENABLED)
+        return 0;   // no switch: never drive towards one
     if (BoxGripperTopSwitchPressed()) {
         MoveVerticalTo(hw, hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) - HOMING_CLEAR_MM * VERTICAL_MM_TO_STEPS);
         if (BoxGripperTopSwitchPressed())
@@ -255,10 +306,8 @@ static uint8_t HomeAndPark(const struct hw_instance_s* hw, uint8_t rotate_horizo
 
 static uint8_t SlideGripper(const struct hw_instance_s* hw, int32_t distance_mm)
 {
-    int32_t angle = PINION_START_ANGLE + (int32_t)((float)distance_mm * PINION_MM_TO_DEG);
+    int32_t angle = RackLimit(pinion_middle_angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG));
 
-    if (angle < 0) angle = 0;
-    if (angle > 300) angle = 300;
     return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)angle);
 }
 
@@ -296,10 +345,52 @@ static uint8_t SlideGripperBy(const struct hw_instance_s* hw, int32_t distance_m
 
     if (hw->dynamixel_ax->GetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, &angle) != 0)
         return 0;
-    target = (int32_t)angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG);
-    if (target < 0) target = 0;
-    if (target > 300) target = 300;
+    target = RackLimit((int32_t)angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG));
     return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)target);
+}
+
+/* The pinion slowly towards the switch side until the switch closes, then to the middle of the rack:
+   RACK_LENGTH_MM / 2 away from the switch. Without the switch the pinion stops where it is, not homed */
+static uint8_t HomeRack(const struct hw_instance_s* hw)
+{
+    const struct bus_device_s* pinion = &hw->bus_devices[GRIPPER_PINION];
+    int32_t away = (RACK_SWITCH_SIDE_ANGLE == 0) ? 1 : -1;     // the angle sign away from the switch
+    TickType_t start_time;
+    uint16_t angle;
+    uint8_t found = 0;
+
+    rack_homed = 0;
+    if (!LIMIT_SWITCHES_ENABLED)
+        return 0;   // no switch: the middle stays at PINION_START_ANGLE
+    if (BoxGripperSlideSwitchPressed()) {
+        SlideGripperBy(hw, away * RACK_HOMING_CLEAR_MM);
+        if (BoxGripperSlideSwitchPressed())
+            return 0;   // stuck or a wrong input: never home on it
+    }
+
+    StartDynamixel(hw, GRIPPER_PINION, RACK_HOMING_SPEED);
+    hw->dynamixel_ax->SetAngle(pinion->usart, pinion->id, RACK_SWITCH_SIDE_ANGLE);
+    start_time = xTaskGetTickCount();
+    while (xTaskGetTickCount() - start_time < pdMS_TO_TICKS(RACK_HOMING_TIMEOUT_MS)) {
+        if (BoxGripperSlideSwitchPressed()) {
+            found = 1;
+            break;
+        }
+        vTaskDelay(2);
+    }
+    // Stop at the present angle: on the switch, or wherever the pinion is without it
+    if (hw->dynamixel_ax->GetAngle(pinion->usart, pinion->id, &angle) != 0)
+        return 0;
+    hw->dynamixel_ax->SetAngle(pinion->usart, pinion->id, angle);
+    if (!found)
+        return 0;
+
+    int32_t middle = (int32_t)angle + away * (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
+    if (middle < 0 || middle > PINION_MAX_ANGLE)
+        return 0;       // RACK_LENGTH_MM does not fit the pinion travel
+    pinion_middle_angle = middle;
+    rack_homed = 1;
+    return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)middle);
 }
 
 static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal)
@@ -404,13 +495,19 @@ static uint8_t PutWall(const struct hw_instance_s* hw)
     return moved;
 }
 
-/* Before the match: valves closed, pumps off, height homed by the upper limit switch,
-   box gripper horizontal and at the start height. The Maxons are enabled by GameTask */
+/* Before the match: valves closed, pumps off, the rack homed by its switch and in the middle,
+   height homed by the upper limit switch, box gripper horizontal and at the start height.
+   The rack goes first: it does not wait for Stepper 1. The Maxons are enabled by GameTask */
 static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
     hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
-    HomeAndPark(hw, 1);
+    if (LIMIT_SWITCHES_ENABLED) {
+        HomeRack(hw);
+        HomeAndPark(hw, 1);
+    } else {
+        RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
+    }
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)

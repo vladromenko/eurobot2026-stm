@@ -26,16 +26,31 @@
 #define IMPELLER_SPEED_GPIO_PORT        GPIOA
 #define IMPELLER_SPEED_PWM8_PA3         PWM8_PA3
 
-/* Reserved cup limit-switch input, currently unused: no switch is installed.
-   Cup homing, input checks and lower position limit are disabled in grail_gripper_task.c. */
-#define	GRAIL_BOTTOM_SWITCH_GPIO_PORT		GPIOD
-#define	GRAIL_BOTTOM_SWITCH_GPIO8_PD0		GPIO8_PD0
+/* All limit switches below: 0 - not connected yet. Then no switch is read and nothing drives towards one:
+   the box gripper height, the grail stepper lift and the grail servo lift are assumed at their tops
+   at power-on, the rack in its middle (PINION_START_ANGLE). TODO: 1 once the switches are connected */
+#define	LIMIT_SWITCHES_ENABLED				0
+
+/* Grail lift upper limit switch: homing of Stepper 2. TODO: the input and its level are not confirmed */
+#define	GRAIL_TOP_SWITCH_GPIO_PORT			GPIOD
+#define	GRAIL_TOP_SWITCH_GPIO8_PD0			GPIO8_PD0
+#define	GRAIL_TOP_SWITCH_PRESSED			0		// input level while pressed: 0 - the switch closes to GND
+
+/* Grail servo lift (PWM7) upper limit switch. TODO: the input and its level are not confirmed */
+#define	GRAIL_SERVO_LIFT_SWITCH_GPIO_PORT	GPIOC
+#define	GRAIL_SERVO_LIFT_SWITCH_GPIO6_PC11	GPIO6_PC11
+#define	GRAIL_SERVO_LIFT_SWITCH_PRESSED		0		// input level while pressed: 0 - the switch closes to GND
 
 
 /* Box gripper upper limit switch: homing of Stepper 1. TODO: the input and its level are not confirmed */
 #define	BOX_GRIPPER_TOP_SWITCH_GPIO_PORT	GPIOC
 #define	BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13	GPIO26_PC13
 #define	BOX_GRIPPER_TOP_SWITCH_PRESSED		0		// input level while pressed: 0 - the switch closes to GND
+
+/* Box gripper rack (slide) limit switch at one end: homing of the pinion. TODO: the input and its level are not confirmed */
+#define	BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT	GPIOD
+#define	BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1	GPIO7_PD1
+#define	BOX_GRIPPER_SLIDE_SWITCH_PRESSED	0		// input level while pressed: 0 - the switch closes to GND
 
 
 /*  Specific Robot GUIDO Pins  */

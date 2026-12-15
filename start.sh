@@ -12,6 +12,7 @@
 #   ./start.sh --sequence build-door             run BOARD_BOX_GRIPPER_BUILD_DOOR and exit (up to a minute)
 #   ./start.sh --box-state                       box gripper: upper limit switch, homed, height above the floor
 #   ./start.sh --sequence home                   home the box gripper height by the upper limit switch
+#   ./start.sh --sequence place-grail            run BOARD_GRAIL_GRIPPER_PLACE_GRAIL and exit (up to a minute)
 #   ./start.sh --sequence gun-fire               start BOARD_GUN_FIRE and exit; stop it with --emergency-stop or --impeller off
 #   ./start.sh --impeller on                     one impeller command and exit (duty set in the firmware, 75 % after reset)
 #   ./start.sh --impeller on --impeller-duty 60  duty 60 % on PWM8

@@ -52,8 +52,8 @@
 /*  Gun: impeller and ball magazine  */
 #define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 2.5 s spin-up, magazine turns until the match end / emergency stop; answers 1 at once */
 
-/*  Grail gripper: pick, shelf and lift servos, lift on Stepper 2  */
-#define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Sequence, not implemented yet: answers 0 */
+/*  Grail gripper: pick (PWM5), table (PWM6) and lift (PWM7) servos, stepper lift on Stepper 2  */
+#define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Grab, lift to the top switches, put on the table; answers after the sequence */
 
 /* Imu sensor */
 #define BOARD_GET_IMU                       0x14    /* [20] Last MPU-6050 sample: accel g, gyro deg/s, temperature */
@@ -70,8 +70,8 @@
 #define BOARD_IMPELLER_OFF                  0x1B    /* [27] Turn the impeller off (PWM duty 0) */
 #define BOARD_IMPELLER_GET_STATE            0x1C    /* [28] Read the impeller state and duty */
 #define BOARD_IMPELLER_SET_DUTY             0x1D    /* [29] Set the impeller PWM duty, %, the state is unchanged */
-#define BOARD_TOGGLE_GRAIL_PICK_GRIPPER     0x1E    /* [30] Toggle the PWM6 servo between its closed and open angles */
-#define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x1F    /* [31] Toggle the PWM5 servo between its closed and open angles */
+#define BOARD_TOGGLE_GRAIL_PICK_GRIPPER     0x1E    /* [30] Toggle the grail pick servo (PWM5) between its closed and open angles */
+#define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x1F    /* [31] Toggle the grail table servo (PWM6) between away and under the grail */
 #define BOARD_GRAIL_LIFT_UP                 0x20    /* [32] Raise the grail lift (Stepper 2) by N mm */
 #define BOARD_GRAIL_LIFT_DOWN               0x21    /* [33] Lower the grail lift (Stepper 2) by N mm */
 #define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm from the power-on position */
@@ -83,7 +83,7 @@
 #define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [40] Read the magazine: status (0 ok), angle deg (uint16) */
 #define BOARD_MAGAZINE_RELEASE              0x29    /* [41] Magazine torque off */
 #define BOARD_BOX_GRIPPER_HOME              0x2A    /* [42] Home the height by the upper limit switch, then the start height; answers after */
-#define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper limit switch pressed, homed, height mm above the floor (int16) */
+#define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper switch, homed, height mm above the floor (int16), rack switch, rack homed */
 
 /*  Do not forget to update the table size with the last one command! */
 #define TERMINAL_CMD_TABLE_SIZE             (BOARD_BOX_GRIPPER_GET_STATE + 1)

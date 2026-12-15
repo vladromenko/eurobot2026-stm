@@ -17,7 +17,7 @@ BOARD_GET_BATTERY_STATE = 0x08
 BOARD_GET_IMU = 0x14
 # Sequences (one command runs several mechanisms), started once from the command line
 SEQUENCES = {'get-wall': (0x0A, 16.0), 'put-wall': (0x0B, 16.0), 'build-door': (0x0F, 62.0), 'gun-fire': (0x12, 1.0),
-             'home': (0x2A, 32.0)}  # name: (code, answer timeout s)
+             'place-grail': (0x13, 62.0), 'home': (0x2A, 32.0)}  # name: (code, answer timeout s)
 # Debug commands at the end of terminal_cmd_table.h: the mechanisms one by one
 BOARD_TOGGLE_GRIPPER = 0x17
 BOARD_POWER_ON_PUMPS = 0x18
@@ -78,7 +78,7 @@ HELP = [
     'K / L      гриппер по рейке - / +  5         IMU: ускорения, скорости, температура',
     'T / Y      импеллер вкл / выкл     < / >     скважность импеллера -/+ 5 %',
     '/          состояние импеллера',
-    '1 / 2      захват / полка грааля   3 / 4      лифт грааля вверх / вниз',
+    '1 / 2      pick / столик грааля    3 / 4      лифт грааля вверх / вниз',
     '6 / 7      магазин -/+ шаг         8 / 9      магазин: угол / снять момент',
     '0          ЭКСТРЕННАЯ ОСТАНОВКА всех механизмов',
     'X, Esc     выход (нулевая скорость; импеллер выключается, если включён)',
@@ -183,11 +183,15 @@ class Robot:
 
     def box_gripper_state(self):
         data = self.request(BOARD_BOX_GRIPPER_GET_STATE)
-        if len(data) != 4:
-            raise RuntimeError(f'длина ответа {len(data)} вместо 4')
+        if len(data) not in (4, 6):
+            raise RuntimeError(f'длина ответа {len(data)} вместо 6')
         height = struct.unpack('<h', data[2:4])[0]
-        return (f'верхний концевик {"НАЖАТ" if data[0] else "отпущен"}, '
+        text = (f'верхний концевик {"НАЖАТ" if data[0] else "отпущен"}, '
                 f'{"откалиброван" if data[1] else "НЕ откалиброван"}, высота {height} мм от пола')
+        if len(data) == 6:   # older firmware sends 4 bytes, without the rack
+            text += (f'; концевик рейки {"НАЖАТ" if data[4] else "отпущен"}, '
+                     f'рейка {"откалибрована" if data[5] else "НЕ откалибрована"}')
+        return text
 
     def gripper(self, state):
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
@@ -452,9 +456,9 @@ class Teleop:
         elif char == '5':
             self.call('IMU', self.robot.get_imu)
         elif char == '1':
-            self.call('захват грааля', lambda: self.robot.grail_toggle(BOARD_TOGGLE_GRAIL_PICK_GRIPPER))
+            self.call('pick грааля', lambda: self.robot.grail_toggle(BOARD_TOGGLE_GRAIL_PICK_GRIPPER))
         elif char == '2':
-            self.call('полка грааля', lambda: self.robot.grail_toggle(BOARD_TOGGLE_GRAIL_SHELF_GRIPPER))
+            self.call('столик грааля', lambda: self.robot.grail_toggle(BOARD_TOGGLE_GRAIL_SHELF_GRIPPER))
         elif char in '34':
             up = char == '3'
             self.call(f'лифт грааля {"вверх" if up else "вниз"} {self.args.grail_step} мм',
