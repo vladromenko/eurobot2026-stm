@@ -452,7 +452,7 @@ static void GetImu(uint8_t* data, uint8_t data_length)
 
 /*  Wall gripper  ------------------------------------------------------------*/
 
-static void GetWallGripperGetWall(uint8_t* data, uint8_t data_length)
+static void WallGripperGetWall(uint8_t* data, uint8_t data_length)
 {
   (void)data;
   (void)data_length;
@@ -460,7 +460,7 @@ static void GetWallGripperGetWall(uint8_t* data, uint8_t data_length)
   NotImplemented(BOARD_WALL_GRIPPER_GET_WALL);
 }
 
-static void GetWallGripperPutWall(uint8_t* data, uint8_t data_length)
+static void WallGripperPutWall(uint8_t* data, uint8_t data_length)
 {
   (void)data;
   (void)data_length;
@@ -789,8 +789,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GUN_FIRE] = GunFire,
                                                                                               [BOARD_GRAIL_GRIPPER_PLACE_GRAIL] = GrailGripperPlaceGrail,
                                                                                               [BOARD_GET_IMU] = GetImu,
-                                                                                              [BOARD_WALL_GRIPPER_GET_WALL] = GetWallGripperGetWall,
-                                                                                              [BOARD_WALL_GRIPPER_PUT_WALL] = GetWallGripperPutWall,
+                                                                                              [BOARD_WALL_GRIPPER_GET_WALL] = WallGripperGetWall,
+                                                                                              [BOARD_WALL_GRIPPER_PUT_WALL] = WallGripperPutWall,
                                                                                               [BOARD_TOGGLE_GRIPPER] = ToggleGripper,
                                                                                               [BOARD_POWER_ON_PUMPS] = PumpOn,
                                                                                               [BOARD_POWER_OFF_PUMPS] = PumpOff,

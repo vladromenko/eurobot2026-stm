@@ -24,24 +24,24 @@
  extern "C" {
 #endif
 	 
-#define BOARD_PING                          0x00    /* [0]  Link check, empty response */
-#define BOARD_EMERGENCY_STOP                0x01    /* [1]  StopAllActuators(): wheels, steppers, power outputs, servos, Dynamixel torque, impeller */
-#define BOARD_AX_GET_ANGLE                  0x02    /* [2]  AX dynamixel on USART3: id -> bus error, angle deg (uint16) */
-#define BOARD_AX_SET_ANGLE                  0x03    /* [3]  AX dynamixel on USART3: id, angle deg (uint16); enables torque */
+#define BOARD_PING                          0x00    /* [0]   Link check, empty response */
+#define BOARD_EMERGENCY_STOP                0x01    /* [1]   StopAllActuators(): wheels, steppers, power outputs, servos, Dynamixel torque, impeller */
+#define BOARD_AX_GET_ANGLE                  0x02    /* [2]   AX dynamixel on USART3: id -> bus error, angle deg (uint16) */
+#define BOARD_AX_SET_ANGLE                  0x03    /* [3]   AX dynamixel on USART3: id, angle deg (uint16); enables torque */
 
 /* Maxon motors */
-#define BOARD_SET_SPEED                     0x04    /* [4]  Robot speed: dx, dy m/s, dphi rad/s (3 x float) */
-#define BOARD_GET_SPEED                     0x05    /* [5]  Robot speed from the wheel encoders: dx, dy, dphi (3 x float) */
-#define BOARD_SET_COORD                     0x06    /* [6]  Odometry coordinates: x, y m, phi rad (3 x float) */
-#define BOARD_GET_COORD                     0x07    /* [7]  Odometry coordinates: x, y, phi (3 x float) */
+#define BOARD_SET_SPEED                     0x04    /* [4]   Robot speed: dx, dy m/s, dphi rad/s (3 x float) */
+#define BOARD_GET_SPEED                     0x05    /* [5]   Robot speed from the wheel encoders: dx, dy, dphi (3 x float) */
+#define BOARD_SET_COORD                     0x06    /* [6]   Odometry coordinates: x, y m, phi rad (3 x float) */
+#define BOARD_GET_COORD                     0x07    /* [7]   Odometry coordinates: x, y, phi (3 x float) */
 
 /* Battery */
-#define BOARD_GET_BATTERY_STATE             0x08    /* [8]  BMS state, 18 bytes: power, cell voltages, voltage, current, charge, cells */
-#define BOARD_SET_BMS_CALIBRATION_VALUE     0x09    /* [9]  BMS calibration: index, value (uint16) */
+#define BOARD_GET_BATTERY_STATE             0x08    /* [8]   BMS state, 18 bytes: power, cell voltages, voltage, current, charge, cells */
+#define BOARD_SET_BMS_CALIBRATION_VALUE     0x09    /* [9]   BMS calibration: index, value (uint16) */
 
 /*  Box gripper  */
-#define BOARD_BOX_GRIPPER_GET_WALL          0x0A    /* [10] Sequence, not implemented yet: answers 0 */
-#define BOARD_BOX_GRIPPER_PUT_WALL          0x0B    /* [11] Sequence, not implemented yet: answers 0 */
+#define BOARD_BOX_GRIPPER_GET_WALL          0x0A    /* [10] Pumps on, 5 cm forward, 1 s hold, gripper up; answers after the sequence */
+#define BOARD_BOX_GRIPPER_PUT_WALL          0x0B    /* [11] Gripper down, pumps off, valves released, back off, up; answers after the sequence */
 #define BOARD_BOX_GRIPPER_TURN_ON_PUMPS     0x0C    /* [12] pump mask 0..7 (bit i = pump i, left to right): valves closed, then pumps on */
 #define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..7: pumps off, then valves open for 300 ms to release the vacuum */
 #define BOARD_BOX_GRIPPER_ROTATE            0x0E    /* [14] pos: 0 vertical, 1 horizontal (cursor dynamixel); answers after the move */
@@ -58,32 +58,32 @@
 /* Imu sensor */
 #define BOARD_GET_IMU                       0x14    /* [20] Last MPU-6050 sample: accel g, gyro deg/s, temperature */
 
-/* Wall gripper */
-#define BOARD_WALL_GRIPPER_GET_WALL         0x15    /* [10] Sequence, not implemented yet: answers 0 */
-#define BOARD_WALL_GRIPPER_PUT_WALL         0x16    /* [10] Sequence, not implemented yet: answers 0 */
+/*  Wall gripper  */
+#define BOARD_WALL_GRIPPER_GET_WALL         0x15    /* [21] Sequence, not implemented yet: answers 0 */
+#define BOARD_WALL_GRIPPER_PUT_WALL         0x16    /* [22] Sequence, not implemented yet: answers 0 */
 
 /*  Debug commands: the API before the sequences above, kept for tools/teleop.py  */
-#define BOARD_TOGGLE_GRIPPER                0x17    /* [21] Top and bottom gripper dynamixels: 0 close, 1 open-close cycle */
-#define BOARD_POWER_ON_PUMPS                0x18    /* [22] [mask 0..15] Turn on pumps, bits 0-3 = power outputs 1/3/5/7; no data - pumps 1-3 */
-#define BOARD_POWER_OFF_PUMPS               0x19    /* [23] [mask 0..15] Turn off pumps; no data - all four */
-#define BOARD_IMPELLER_ON                   0x1A    /* [24] Turn the impeller on and optionally set its PWM duty, % */
-#define BOARD_IMPELLER_OFF                  0x1B    /* [25] Turn the impeller off (PWM duty 0) */
-#define BOARD_IMPELLER_GET_STATE            0x1C    /* [26] Read the impeller state and duty */
-#define BOARD_IMPELLER_SET_DUTY             0x1D    /* [27] Set the impeller PWM duty, %, the state is unchanged */
-#define BOARD_TOGGLE_GRAIL_PICK_GRIPPER     0x1E    /* [28] Toggle the PWM6 servo between its closed and open angles */
-#define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x1F    /* [29] Toggle the PWM5 servo between its closed and open angles */
-#define BOARD_GRAIL_LIFT_UP                 0x20    /* [30] Raise the grail lift (Stepper 2) by N mm */
-#define BOARD_GRAIL_LIFT_DOWN               0x21    /* [31] Lower the grail lift (Stepper 2) by N mm */
-#define BOARD_GRIPPER_VERTICAL              0x22    /* [32] Gripper height (Stepper 1), mm from the power-on position */
-#define BOARD_TOGGLE_CURSOR                 0x23    /* [33] Cursor dynamixel: 1 horizontal, 0 vertical */
-#define BOARD_GRIPPER_SLIDE                 0x24    /* [34] Slide the gripper along the rack (pinion dynamixel), int32 mm */
-#define BOARD_POWER_ON_VALVES               0x25    /* [35] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
-#define BOARD_POWER_OFF_VALVES              0x26    /* [36] [mask 0..15] Turn off valves; no data - all four */
-#define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [37] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
-#define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [38] Read the magazine: status (0 ok), angle deg (uint16) */
-#define BOARD_MAGAZINE_RELEASE              0x29    /* [39] Magazine torque off */
-#define BOARD_BOX_GRIPPER_HOME              0x2A    /* [40] Home the height by the upper limit switch, then the start height; answers after */
-#define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [41] Upper limit switch pressed, homed, height mm above the floor (int16) */
+#define BOARD_TOGGLE_GRIPPER                0x17    /* [23] Top and bottom gripper dynamixels: 0 close, 1 open-close cycle */
+#define BOARD_POWER_ON_PUMPS                0x18    /* [24] [mask 0..15] Turn on pumps, bits 0-3 = power outputs 1/3/5/7; no data - pumps 1-3 */
+#define BOARD_POWER_OFF_PUMPS               0x19    /* [25] [mask 0..15] Turn off pumps; no data - all four */
+#define BOARD_IMPELLER_ON                   0x1A    /* [26] Turn the impeller on and optionally set its PWM duty, % */
+#define BOARD_IMPELLER_OFF                  0x1B    /* [27] Turn the impeller off (PWM duty 0) */
+#define BOARD_IMPELLER_GET_STATE            0x1C    /* [28] Read the impeller state and duty */
+#define BOARD_IMPELLER_SET_DUTY             0x1D    /* [29] Set the impeller PWM duty, %, the state is unchanged */
+#define BOARD_TOGGLE_GRAIL_PICK_GRIPPER     0x1E    /* [30] Toggle the PWM6 servo between its closed and open angles */
+#define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x1F    /* [31] Toggle the PWM5 servo between its closed and open angles */
+#define BOARD_GRAIL_LIFT_UP                 0x20    /* [32] Raise the grail lift (Stepper 2) by N mm */
+#define BOARD_GRAIL_LIFT_DOWN               0x21    /* [33] Lower the grail lift (Stepper 2) by N mm */
+#define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm from the power-on position */
+#define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical */
+#define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Slide the gripper along the rack (pinion dynamixel), int32 mm */
+#define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
+#define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Turn off valves; no data - all four */
+#define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [39] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
+#define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [40] Read the magazine: status (0 ok), angle deg (uint16) */
+#define BOARD_MAGAZINE_RELEASE              0x29    /* [41] Magazine torque off */
+#define BOARD_BOX_GRIPPER_HOME              0x2A    /* [42] Home the height by the upper limit switch, then the start height; answers after */
+#define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper limit switch pressed, homed, height mm above the floor (int16) */
 
 /*  Do not forget to update the table size with the last one command! */
 #define TERMINAL_CMD_TABLE_SIZE             (BOARD_BOX_GRIPPER_GET_STATE + 1)

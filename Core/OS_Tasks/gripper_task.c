@@ -63,9 +63,7 @@ int32_t rack_distance_mm;                   // from the start position of the pi
 #define ANGLE_TIMEOUT_MS            1500
 #define ANGLE_TOLERANCE             10
 
-/* Homing of the box gripper height by the upper limit switch (as stepper_task.cpp on cpp-experiment).
-   TODO: set to 1 once BOARD_BOX_GRIPPER_GET_STATE shows the switch pressed / released correctly */
-#define BOX_GRIPPER_HOMING_AT_STARTUP   0
+/* Homing of the box gripper height by the upper limit switch (as stepper_task.cpp on cpp-experiment) */
 #define HOMING_MAX_MM               250     // gives up after this travel up without the switch
 #define HOMING_CLEAR_MM             5       // moves down first if the switch is already pressed
 #define HOMING_WORKING_DIV          20      // slower than a normal move
@@ -412,11 +410,7 @@ static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
     hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
-#if BOX_GRIPPER_HOMING_AT_STARTUP
     HomeAndPark(hw, 1);
-#else
-    RotateGripper(hw, 1);
-#endif
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)

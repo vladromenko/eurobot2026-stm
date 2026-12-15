@@ -311,7 +311,7 @@ int main(void) {
     lock_refused = 1;
     assert(HomeAndPark(&hw, 0) == 0 && n_events == 0 && ticks >= HOMING_LOCK_WAIT_MS);
 
-    /* Before the match: valves closed, pumps off, gripper horizontal (and homed when enabled) */
+    /* Before the match: valves closed, pumps off, homed, gripper horizontal at the top, then the start height */
     reset_sim();
     switch_phys = 3000;
     outputs = pumps | valves;
@@ -319,11 +319,12 @@ int main(void) {
     assert((outputs & (pumps | valves)) == 0);
     snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
     assert(find(text, 0) >= 0 && !locked);
-#if BOX_GRIPPER_HOMING_AT_STARTUP
     assert(BoxGripperHomed() == 1 && phys - zero == H(BOX_GRIPPER_START_MM) && find(text, 0) > find("zero 0", 0));
-#else
-    assert(BoxGripperHomed() == 0 && find("zero 0", 0) < 0);
-#endif
+
+    /* The switch never closes: not homed, the gripper is not rotated at an unknown height */
+    reset_sim();
+    PrepareBeforeMatch(&hw);
+    assert(BoxGripperHomed() == 0 && find("zero 0", 0) < 0 && find(text, 0) < 0 && !locked);
 
     puts("PASS: GET_WALL, PUT_WALL, BUILD_DOOR step order; homing by the upper switch, start preparation");
 }
@@ -336,12 +337,9 @@ with tempfile.TemporaryDirectory(prefix='eurobot-box-gripper-') as tmp:
         (folder / name).write_text('')
     (folder / 'std_def.h').write_text('#include <stdint.h>\n')
     source = (ROOT / 'Core/OS_Tasks/gripper_task.c').read_text()
-    flag = re.search(r'#define BOX_GRIPPER_HOMING_AT_STARTUP\s+\d', source).group(0)
-    # Both startup variants: homing off (as configured now) and on
-    for homing in ('0', '1'):
-        (folder / 'test.c').write_text(stubs + source.replace(flag, flag[:-1] + homing) + harness)
-        binary = folder / 'test'
-        subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function',
-                        '-Wno-unused-variable', '-Wno-unused-parameter', '-I', str(folder), '-I', str(ROOT / 'Core/BSP/Include'),
-                        str(folder / 'test.c'), '-o', str(binary)], check=True)
-        subprocess.run([str(binary)], check=True)
+    (folder / 'test.c').write_text(stubs + source + harness)
+    binary = folder / 'test'
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function',
+                    '-Wno-unused-variable', '-Wno-unused-parameter', '-I', str(folder), '-I', str(ROOT / 'Core/BSP/Include'),
+                    str(folder / 'test.c'), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
