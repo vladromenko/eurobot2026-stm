@@ -43,6 +43,7 @@
 #include "stepper.h"
 #include "impeller.h"
 #include "mpu6050.h"
+#include "robot_behavior_routine.h"
 
 extern uint8_t gripper_state;
 extern volatile uint8_t gripper_cmd;
@@ -70,6 +71,22 @@ static void Ping(uint8_t* data, uint8_t data_length)
   terminal_response.cmd = BOARD_PING;
   terminal_response.data_length = 0;
 
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void EmergencyStop(uint8_t* data, uint8_t data_length)
+{
+  /*  Response: [1] after every actuator got its stop command  */
+  struct terminal_response_s terminal_response;
+
+  (void)data;
+  (void)data_length;
+
+  StopAllActuators();
+
+  terminal_response.cmd = BOARD_EMERGENCY_STOP;
+  terminal_response.data[0] = 0x01;
+  terminal_response.data_length = 1;
   Terminal.SendResponse(&terminal_response);
 }
 
@@ -210,6 +227,210 @@ static void Set_BMS_CalibrationValue(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
+/* Runs one gripper_task request and waits for it. Response: 1 - done, 0 - failed, timeout or busy */
+static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
+{
+  uint8_t status = 0;
+
+  if(gripper_cmd == GRIPPER_CMD_NONE){
+    gripper_cmd = cmd;
+
+    TickType_t start_time = xTaskGetTickCount();
+    while(gripper_cmd != GRIPPER_CMD_NONE && (xTaskGetTickCount() - start_time) < pdMS_TO_TICKS(timeout_ms)){
+      vTaskDelay(10);
+    }
+    if(gripper_cmd == GRIPPER_CMD_NONE){
+      status = gripper_cmd_status;
+    }
+  }
+
+  struct terminal_response_s terminal_response;
+  terminal_response.cmd = terminal_cmd;
+  terminal_response.data[0] = status;
+  terminal_response.data_length = 1;
+  Terminal.SendResponse(&terminal_response);
+}
+
+/* Answer of a sequence that is not written yet: nothing moves */
+static void NotImplemented(uint8_t cmd)
+{
+  struct terminal_response_s terminal_response;
+  terminal_response.cmd = cmd;
+  terminal_response.data[0] = 0x00;
+  terminal_response.data_length = 1;
+  Terminal.SendResponse(&terminal_response);
+}
+
+/*  Box gripper  ------------------------------------------------------------*/
+
+/* Stepper 1 heights, mm from the power-on position. NOT CALIBRATED */
+#define BOX_GRIPPER_UP_MM           20
+#define BOX_GRIPPER_DOWN_MM         0
+/* A pump that is turned off opens its valve for this time to release the vacuum */
+#define BOX_VALVE_RELEASE_MS        300
+
+/* Same output assignment and mask bit order as lymunt-2026: pump i and valve i form a pair */
+static const uint32_t pump_outputs[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
+                                         SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
+static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
+                                          SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
+
+static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data_length)
+{
+  /*
+   *  data[0] - pump mask 0..15, bit i = pump i+1 and its valve.
+   *  On: valves off, then pumps on. Off: pumps off, valves on for BOX_VALVE_RELEASE_MS, then off.
+   *  Only the selected pairs change. Response: [status] - 1 accepted, 0 bad request (nothing changed).
+   *  Valves are energized to release the vacuum: swap the outputs if the valves are normally open.
+   */
+  const struct spi_gpo_s* spi_gpo = GetHwInstance()->spi_gpo;
+  struct terminal_response_s response;
+  uint8_t valid = (data_length == 1 && data[0] <= 0x0F);
+  uint32_t pumps = 0, valves = 0;
+
+  for(uint8_t i = 0; valid && i < 4; ++i){
+    if(data[0] & (1U << i)){
+      pumps |= pump_outputs[i];
+      valves |= valve_outputs[i];
+    }
+  }
+  /* Touches only these loads, never the L6474 reset bits. */
+  if(valid && pumps){
+    if(on){
+      spi_gpo->ResetOutputPin(valves);
+      spi_gpo->SetOutputPin(pumps);
+    }
+    else{
+      spi_gpo->ResetOutputPin(pumps);
+      spi_gpo->SetOutputPin(valves);
+      vTaskDelay(pdMS_TO_TICKS(BOX_VALVE_RELEASE_MS));
+      spi_gpo->ResetOutputPin(valves);
+    }
+  }
+
+  response.cmd = cmd;
+  response.data[0] = valid;
+  response.data_length = 1;
+  Terminal.SendResponse(&response);
+}
+
+static void BoxGripperGetWall(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  /* TODO: the sequence is not described yet */
+  NotImplemented(BOARD_BOX_GRIPPER_GET_WALL);
+}
+
+static void BoxGripperPutWall(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  /* TODO: the sequence is not described yet */
+  NotImplemented(BOARD_BOX_GRIPPER_PUT_WALL);
+}
+
+static void BoxGripperTurnOnPumps(uint8_t* data, uint8_t data_length)
+{
+  BoxGripperPumps(BOARD_BOX_GRIPPER_TURN_ON_PUMPS, 1, data, data_length);
+}
+
+static void BoxGripperTurnOffPumps(uint8_t* data, uint8_t data_length)
+{
+  BoxGripperPumps(BOARD_BOX_GRIPPER_TURN_OFF_PUMPS, 0, data, data_length);
+}
+
+static void BoxGripperRotate(uint8_t* data, uint8_t data_length)
+{
+  /*  data[0] - 0 vertical, 1 horizontal (cursor dynamixel)  */
+  uint8_t valid = (data_length >= 1 && data[0] <= 1);
+
+  if(valid && gripper_cmd == GRIPPER_CMD_NONE)
+    cursor_pos = data[0];
+  RunGripperCmd(BOARD_BOX_GRIPPER_ROTATE, valid ? GRIPPER_CMD_CURSOR : GRIPPER_CMD_NONE, 2000);
+}
+
+static void BoxGripperBuildDoor(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  /* TODO: the sequence is not described yet */
+  NotImplemented(BOARD_BOX_GRIPPER_BUILD_DOOR);
+}
+
+static void BoxGripperUp(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  if(gripper_cmd == GRIPPER_CMD_NONE)
+    gripper_height = BOX_GRIPPER_UP_MM;
+  RunGripperCmd(BOARD_BOX_GRIPPER_UP, GRIPPER_CMD_VERTICAL, 5000);
+}
+
+static void BoxGripperDown(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  if(gripper_cmd == GRIPPER_CMD_NONE)
+    gripper_height = BOX_GRIPPER_DOWN_MM;
+  RunGripperCmd(BOARD_BOX_GRIPPER_DOWN, GRIPPER_CMD_VERTICAL, 5000);
+}
+
+/*  Gun and grail sequences  -----------------------------------------------*/
+
+static void GunFire(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  /* TODO: the sequence is not described yet */
+  NotImplemented(BOARD_GUN_FIRE);
+}
+
+static void GrailGripperPlaceGrail(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  /* TODO: the sequence is not described yet */
+  NotImplemented(BOARD_GRAIL_GRIPPER_PLACE_GRAIL);
+}
+
+static void GetImu(uint8_t* data, uint8_t data_length)
+{
+  /*
+   *  Response: [status, ax, ay, az, gx, gy, gz, temp, error, addr] - status 1 if the sensor answers,
+   *  then float32 little-endian: acceleration g, angular rate deg/s, temperature deg C,
+   *  then int8 last I2C_MASTER_ERROR_* code and the 7-bit address that answered (0 if none).
+   */
+  struct terminal_response_s terminal_response;
+  struct mpu6050_data_s imu;
+  float values[7];
+  int8_t last_error;
+  uint8_t addr;
+
+  (void)data;
+  (void)data_length;
+
+  terminal_response.data[0] = IMU_GetData(&imu);
+  values[0] = imu.ax;
+  values[1] = imu.ay;
+  values[2] = imu.az;
+  values[3] = imu.gx;
+  values[4] = imu.gy;
+  values[5] = imu.gz;
+  values[6] = imu.temp_c;
+  for(uint8_t i = 0; i < 7; i++)
+    Word32_ToByte(&values[i], terminal_response.data + 1 + 4*i);
+  IMU_GetDiag(&last_error, &addr);
+  terminal_response.data[29] = (uint8_t)last_error;
+  terminal_response.data[30] = addr;
+
+  terminal_response.cmd = BOARD_GET_IMU;
+  terminal_response.data_length = 1 + 4*7 + 2;
+  Terminal.SendResponse(&terminal_response);
+}
+
+/*  Debug commands: the API before the box gripper / gun / grail sequences, kept for teleop.py  ---*/
+
 static void ToggleGripper(uint8_t* data, uint8_t data_length)
 {
   struct terminal_response_s terminal_response;
@@ -224,12 +445,6 @@ static void ToggleGripper(uint8_t* data, uint8_t data_length)
   
   Terminal.SendResponse(&terminal_response);
 }
-
-/* Same output assignment and mask bit order as lymunt-2026. */
-static const uint32_t pump_outputs[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
-                                         SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
-static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
-                                          SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
 
 static void PowerVacuum(uint8_t cmd, const uint32_t outputs[4], uint8_t on, uint8_t default_mask,
                         uint8_t* data, uint8_t data_length)
@@ -277,7 +492,6 @@ static void ValvesOff(uint8_t* data, uint8_t data_length)
 {
   PowerVacuum(BOARD_POWER_OFF_VALVES, valve_outputs, 0, 0x0F, data, data_length);
 }
-
 
 static void SendImpellerResponse(uint8_t cmd, uint8_t status)
 {
@@ -346,7 +560,6 @@ static void ImpellerSetDuty(uint8_t* data, uint8_t data_length)
   SendImpellerResponse(BOARD_IMPELLER_SET_DUTY, status);
 }
 
-/* data[0] - travel, mm. Response after the move: 1 - moved, 0 - fault, timeout or busy */
 static void GrailLiftStep(uint8_t cmd, uint8_t direction, uint8_t* data, uint8_t data_length)
 {
   uint8_t status = 0;
@@ -404,30 +617,6 @@ static void ToggleGrailShelfGripper(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
-/* Runs one gripper_task request and waits for it. Response: 1 - done, 0 - failed, timeout or busy */
-static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
-{
-  uint8_t status = 0;
-
-  if(gripper_cmd == GRIPPER_CMD_NONE){
-    gripper_cmd = cmd;
-
-    TickType_t start_time = xTaskGetTickCount();
-    while(gripper_cmd != GRIPPER_CMD_NONE && (xTaskGetTickCount() - start_time) < pdMS_TO_TICKS(timeout_ms)){
-      vTaskDelay(10);
-    }
-    if(gripper_cmd == GRIPPER_CMD_NONE){
-      status = gripper_cmd_status;
-    }
-  }
-
-  struct terminal_response_s terminal_response;
-  terminal_response.cmd = terminal_cmd;
-  terminal_response.data[0] = status;
-  terminal_response.data_length = 1;
-  Terminal.SendResponse(&terminal_response);
-}
-
 static void GripperVertical(uint8_t* data, uint8_t data_length)
 {
   /*  data[0] - height, mm from the power-on position (Stepper 1)  */
@@ -452,7 +641,6 @@ static void SlideGripper(uint8_t* data, uint8_t data_length)
   RunGripperCmd(BOARD_GRIPPER_SLIDE, (data_length >= 4) ? GRIPPER_CMD_SLIDE : GRIPPER_CMD_NONE, 2000);
 }
 
-/* Runs one gun_task magazine request and waits for it. Response: 1 - done, 0 - failed, timeout or busy */
 static void RunMagazineCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
 {
   uint8_t status = 0;
@@ -516,42 +704,8 @@ static void MagazineRelease(uint8_t* data, uint8_t data_length)
   RunMagazineCmd(BOARD_MAGAZINE_RELEASE, MAGAZINE_CMD_RELEASE, 500);
 }
 
-static void GetImu(uint8_t* data, uint8_t data_length)
-{
-  /*
-   *  Response: [status, ax, ay, az, gx, gy, gz, temp, error, addr] - status 1 if the sensor answers,
-   *  then float32 little-endian: acceleration g, angular rate deg/s, temperature deg C,
-   *  then int8 last I2C_MASTER_ERROR_* code and the 7-bit address that answered (0 if none).
-   */
-  struct terminal_response_s terminal_response;
-  struct mpu6050_data_s imu;
-  float values[7];
-  int8_t last_error;
-  uint8_t addr;
-
-  (void)data;
-  (void)data_length;
-
-  terminal_response.data[0] = IMU_GetData(&imu);
-  values[0] = imu.ax;
-  values[1] = imu.ay;
-  values[2] = imu.az;
-  values[3] = imu.gx;
-  values[4] = imu.gy;
-  values[5] = imu.gz;
-  values[6] = imu.temp_c;
-  for(uint8_t i = 0; i < 7; i++)
-    Word32_ToByte(&values[i], terminal_response.data + 1 + 4*i);
-  IMU_GetDiag(&last_error, &addr);
-  terminal_response.data[29] = (uint8_t)last_error;
-  terminal_response.data[30] = addr;
-
-  terminal_response.cmd = BOARD_GET_IMU;
-  terminal_response.data_length = 1 + 4*7 + 2;
-  Terminal.SendResponse(&terminal_response);
-}
-
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_PING] = Ping,
+                                                                                              [BOARD_EMERGENCY_STOP] = EmergencyStop,
                                                                                               [BOARD_AX_GET_ANGLE] = AX_GetAngle,
                                                                                               [BOARD_AX_SET_ANGLE] = AX_SetAngle,
                                                                                               [BOARD_SET_SPEED] = SetRobotSpeed,
@@ -560,6 +714,17 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GET_COORD] = GetRobotCoord,
                                                                                               [BOARD_GET_BATTERY_STATE] = GetBatteryState,
                                                                                               [BOARD_SET_BMS_CALIBRATION_VALUE] = Set_BMS_CalibrationValue,
+                                                                                              [BOARD_BOX_GRIPPER_GET_WALL] = BoxGripperGetWall,
+                                                                                              [BOARD_BOX_GRIPPER_PUT_WALL] = BoxGripperPutWall,
+                                                                                              [BOARD_BOX_GRIPPER_TURN_ON_PUMPS] = BoxGripperTurnOnPumps,
+                                                                                              [BOARD_BOX_GRIPPER_TURN_OFF_PUMPS] = BoxGripperTurnOffPumps,
+                                                                                              [BOARD_BOX_GRIPPER_ROTATE] = BoxGripperRotate,
+                                                                                              [BOARD_BOX_GRIPPER_BUILD_DOOR] = BoxGripperBuildDoor,
+                                                                                              [BOARD_BOX_GRIPPER_UP] = BoxGripperUp,
+                                                                                              [BOARD_BOX_GRIPPER_DOWN] = BoxGripperDown,
+                                                                                              [BOARD_GUN_FIRE] = GunFire,
+                                                                                              [BOARD_GRAIL_GRIPPER_PLACE_GRAIL] = GrailGripperPlaceGrail,
+                                                                                              [BOARD_GET_IMU] = GetImu,
                                                                                               [BOARD_TOGGLE_GRIPPER] = ToggleGripper,
                                                                                               [BOARD_POWER_ON_PUMPS] = PumpOn,
                                                                                               [BOARD_POWER_OFF_PUMPS] = PumpOff,
@@ -574,7 +739,6 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GRIPPER_VERTICAL] = GripperVertical,
                                                                                               [BOARD_TOGGLE_CURSOR] = ToggleCursor,
                                                                                               [BOARD_GRIPPER_SLIDE] = SlideGripper,
-                                                                                              [BOARD_GET_IMU] = GetImu,
                                                                                               [BOARD_POWER_ON_VALVES] = ValvesOn,
                                                                                               [BOARD_POWER_OFF_VALVES] = ValvesOff,
                                                                                               [BOARD_MAGAZINE_SET_ANGLE] = MagazineSetAngle,

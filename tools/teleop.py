@@ -8,31 +8,33 @@ import sys
 import time
 
 BOARD_PING = 0x00
+BOARD_EMERGENCY_STOP = 0x01
 BOARD_SET_SPEED = 0x04
 BOARD_GET_SPEED = 0x05
 BOARD_SET_COORD = 0x06
 BOARD_GET_COORD = 0x07
 BOARD_GET_BATTERY_STATE = 0x08
-BOARD_TOGGLE_GRIPPER = 0x0A
-BOARD_POWER_ON_PUMP = 0x0B
-BOARD_POWER_OFF_PUMP = 0x0C
-BOARD_IMPELLER_ON = 0x0D
-BOARD_IMPELLER_OFF = 0x0E
-BOARD_IMPELLER_GET_STATE = 0x0F
-BOARD_IMPELLER_SET_DUTY = 0x10
-BOARD_TOGGLE_GRAIL_PICK_GRIPPER = 0x11
-BOARD_TOGGLE_GRAIL_SHELF_GRIPPER = 0x12
-BOARD_GRAIL_LIFT_UP = 0x13
-BOARD_GRAIL_LIFT_DOWN = 0x14
-BOARD_GRIPPER_VERTICAL = 0x15
-BOARD_TOGGLE_CURSOR = 0x16
-BOARD_GRIPPER_SLIDE = 0x17
-BOARD_GET_IMU = 0x18
-BOARD_POWER_ON_VALVES = 0x19
-BOARD_POWER_OFF_VALVES = 0x1A
-BOARD_MAGAZINE_SET_ANGLE = 0x1B
-BOARD_MAGAZINE_GET_ANGLE = 0x1C
-BOARD_MAGAZINE_RELEASE = 0x1D
+BOARD_GET_IMU = 0x14
+# Debug commands at the end of terminal_cmd_table.h: the mechanisms one by one
+BOARD_TOGGLE_GRIPPER = 0x15
+BOARD_POWER_ON_PUMPS = 0x16
+BOARD_POWER_OFF_PUMPS = 0x17
+BOARD_IMPELLER_ON = 0x18
+BOARD_IMPELLER_OFF = 0x19
+BOARD_IMPELLER_GET_STATE = 0x1A
+BOARD_IMPELLER_SET_DUTY = 0x1B
+BOARD_TOGGLE_GRAIL_PICK_GRIPPER = 0x1C
+BOARD_TOGGLE_GRAIL_SHELF_GRIPPER = 0x1D
+BOARD_GRAIL_LIFT_UP = 0x1E
+BOARD_GRAIL_LIFT_DOWN = 0x1F
+BOARD_GRIPPER_VERTICAL = 0x20
+BOARD_TOGGLE_CURSOR = 0x21
+BOARD_GRIPPER_SLIDE = 0x22
+BOARD_POWER_ON_VALVES = 0x23
+BOARD_POWER_OFF_VALVES = 0x24
+BOARD_MAGAZINE_SET_ANGLE = 0x25
+BOARD_MAGAZINE_GET_ANGLE = 0x26
+BOARD_MAGAZINE_RELEASE = 0x27
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
@@ -74,6 +76,7 @@ HELP = [
     '/          состояние импеллера',
     '1 / 2      захват / полка грааля   3 / 4      лифт грааля вверх / вниз',
     '6 / 7      магазин -/+ шаг         8 / 9      магазин: угол / снять момент',
+    '0          ЭКСТРЕННАЯ ОСТАНОВКА всех механизмов',
     'X, Esc     выход (нулевая скорость; импеллер выключается, если включён)',
 ]
 
@@ -158,11 +161,16 @@ class Robot:
         power, c1, c2, c3, c4, voltage, current, soc, cells = struct.unpack('<I4HHHBB', data)
         return power, (c1, c2, c3, c4)[:cells], voltage, current, soc
 
+    def emergency_stop(self):
+        if self.request(BOARD_EMERGENCY_STOP) != b'\x01':
+            raise RuntimeError('экстренная остановка не подтверждена')
+        return 'всё остановлено'
+
     def gripper(self, state):
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
 
     def pump(self, on):
-        self.vacuum(BOARD_POWER_ON_PUMP if on else BOARD_POWER_OFF_PUMP)
+        self.vacuum(BOARD_POWER_ON_PUMPS if on else BOARD_POWER_OFF_PUMPS)
 
     def valves(self, on):
         self.vacuum(BOARD_POWER_ON_VALVES if on else BOARD_POWER_OFF_VALVES)
@@ -357,6 +365,11 @@ class Teleop:
         char = chr(key).lower() if 0 <= key < 256 else ''
         if char == ' ':
             self.held_key = None
+        elif char == '0':
+            self.held_key = None
+            if self.call('ЭКСТРЕННАЯ ОСТАНОВКА', self.robot.emergency_stop):
+                self.pump = False
+                self.impeller_state = 0
         elif char == 'm':
             self.armed = not self.armed
             self.held_key = None
@@ -511,6 +524,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pump-mask', type=lambda value: int(value, 0), help='маска насосов 0..15: биты 0..3 = PO1/3/5/7')
     parser.add_argument('--valve-mask', type=lambda value: int(value, 0), help='маска клапанов 0..15: биты 0..3 = PO2/4/6/8')
+    parser.add_argument('--emergency-stop', action='store_true', help='экстренная остановка всех механизмов и выход')
     parser.add_argument('--list', action='store_true', help='показать последовательные порты')
     parser.add_argument('--port')
     parser.add_argument('--baudrate', type=int, default=921600)
@@ -579,9 +593,12 @@ def main():
     with serial.Serial(args.port, args.baudrate, bytesize=8, parity='N', stopbits=1,
                        timeout=0.01, write_timeout=1, xonxoff=False, rtscts=False, dsrdtr=False) as port:
         port.reset_input_buffer()
+        if args.emergency_stop:
+            print('OK: ' + Robot(port, args.timeout).emergency_stop())
+            return
         if args.pump_mask is not None or args.valve_mask is not None:
             robot = Robot(port, args.timeout)
-            for title, on_cmd, off_cmd, mask in (('насосы', BOARD_POWER_ON_PUMP, BOARD_POWER_OFF_PUMP, args.pump_mask),
+            for title, on_cmd, off_cmd, mask in (('насосы', BOARD_POWER_ON_PUMPS, BOARD_POWER_OFF_PUMPS, args.pump_mask),
                                                  ('клапаны', BOARD_POWER_ON_VALVES, BOARD_POWER_OFF_VALVES, args.valve_mask)):
                 if mask is not None:
                     robot.vacuum_mask(on_cmd, off_cmd, mask)

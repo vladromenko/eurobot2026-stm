@@ -4,7 +4,9 @@
 #   ./start.sh                                   keyboard control (W/A/S/D/Q/E base, M arm, T/Y impeller on/off,
 #                                                </> its PWM duty -/+5 %, 1/2 grail grippers, 3/4 grail lift up/down,
 #                                                U/J gripper height, H cursor, K/L rack, P/O pumps, N/Z valves, 5 IMU,
-#                                                6/7 magazine -/+ step, 8 its angle, 9 its torque off)
+#                                                6/7 magazine -/+ step, 8 its angle, 9 its torque off, 0 EMERGENCY STOP)
+#                                                The mechanisms are driven by the debug commands 0x15..0x27.
+#   ./start.sh --emergency-stop                  stop every mechanism and exit
 #   ./start.sh --impeller on                     one impeller command and exit (duty set in the firmware, 75 % after reset)
 #   ./start.sh --impeller on --impeller-duty 60  duty 60 % on PWM8
 #   ./start.sh --impeller off
