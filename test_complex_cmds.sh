@@ -11,7 +11,8 @@
 #   ./test_complex_cmds.sh put-wall
 #   ./test_complex_cmds.sh build-door
 #   ./test_complex_cmds.sh gun-fire wait 5 stop     fire for 5 s, then the emergency stop
-#   ./test_complex_cmds.sh place-grail wall-get wall-put   stubs: answer 0
+#   ./test_complex_cmds.sh coord wall-get coord     wall gripper: open, 2 cm forward, close
+#   ./test_complex_cmds.sh place-grail wall-put     stubs: answer 0
 #   ./test_complex_cmds.sh imu
 #   ./test_complex_cmds.sh stop                     EMERGENCY STOP
 set -euo pipefail

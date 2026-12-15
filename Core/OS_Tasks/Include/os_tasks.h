@@ -44,7 +44,8 @@ extern const struct os_task_base_s DemoTask;
 extern const struct os_task_base_s GameTask;
 extern const struct os_task_base_s OdometryTask;
 extern const struct os_task_base_s TerminalTask;
-extern const struct os_task_base_s GripperTask;
+extern const struct os_task_base_s BoxGripperTask;
+extern const struct os_task_base_s WallGripperTask;
 extern const struct os_task_base_s GunTask;
 extern const struct os_task_base_s GrailGripperTask;
 extern const struct os_task_base_s ImuTask;
@@ -70,7 +71,7 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_BUILD_DOOR      7
 #define GRIPPER_CMD_HOME            8
 
-/* Box gripper, shared by the terminal commands and the gripper_task.c sequences */
+/* Box gripper, shared by the terminal commands and the box_gripper_task.c sequences */
 /* Stepper 1 heights, mm above the floor. The upper limit switch is at BOX_GRIPPER_TOP_MM: homing ties
    the stepper position to it; before homing the gripper is assumed to start at the switch.
    TODO: NOT CALIBRATED */
@@ -83,16 +84,23 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 /* A pump that is turned off opens its valve for this time to release the vacuum */
 #define BOX_VALVE_RELEASE_MS        300
 
+/* wall_gripper_cmd values (wall_gripper_task.c) */
+#define WALL_GRIPPER_CMD_NONE       0
+#define WALL_GRIPPER_CMD_GET_WALL   1
+#define WALL_GRIPPER_CMD_PUT_WALL   2
+
 /* magazine_cmd values (gun_task.c) */
 #define MAGAZINE_CMD_NONE           0
 #define MAGAZINE_CMD_MOVE           1
 #define MAGAZINE_CMD_RELEASE        2
 #define MAGAZINE_MAX_ANGLE          300
 
-/* Box gripper height (gripper_task.c) */
+/* Box gripper height (box_gripper_task.c) */
 uint8_t BoxGripperTopSwitchPressed(void);
 uint8_t BoxGripperHomed(void);
 int16_t BoxGripperHeightMm(void);
+/* Drive along the robot x axis by the odometry, speed > 0 forward; 1 - the distance is reached (box_gripper_task.c) */
+uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms);
 
 void Dbg(const char* s);
 

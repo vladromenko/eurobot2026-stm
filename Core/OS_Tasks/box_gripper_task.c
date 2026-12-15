@@ -1,9 +1,9 @@
 /* USER CODE BEGIN Header */
 /**
   ******************************************************************************
-  * @file         functions.c
-  * @brief        This file provides code for the MSP Initialization
-  *               and de-Initialization codes.
+  * @file         box_gripper_task.c
+  * @brief        Box gripper: height on Stepper 1 with the upper limit switch, cursor and rack
+  *               Dynamixels, three pump / valve pairs; the box gripper sequences.
   ******************************************************************************
   * @attention
   *
@@ -317,8 +317,8 @@ static void ReleaseBox(const struct hw_instance_s* hw, enum box_e box)
 }
 
 /* Drive straight along the robot x axis by the odometry: speed > 0 forward, < 0 backward.
-   The base is stopped in any case */
-static uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms)
+   The base is stopped in any case. Used by wall_gripper_task.c too */
+uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms)
 {
     struct speed_s speed = {speed_ms, 0.0f, 0.0f};
     struct speed_s stop = {0.0f, 0.0f, 0.0f};
@@ -486,12 +486,12 @@ static TaskHandle_t GetTaskHandle(void)
 
 static void CreateTask(UBaseType_t uxPriority)
 {
-    task_handle = xTaskCreateStatic(Task, "GripperTask", TASK_STACK_SIZE,
+    task_handle = xTaskCreateStatic(Task, "BoxGripperTask", TASK_STACK_SIZE,
                               NULL, uxPriority, stack_buffer, &task_buffer);
 }
 
 
-const struct os_task_base_s GripperTask = { .CreateTask = CreateTask,
+const struct os_task_base_s BoxGripperTask = { .CreateTask = CreateTask,
                                           .GetTaskHandle = GetTaskHandle};
 
 

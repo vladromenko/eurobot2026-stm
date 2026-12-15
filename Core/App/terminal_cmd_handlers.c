@@ -48,6 +48,8 @@
 extern uint8_t gripper_state;
 extern volatile uint8_t gripper_cmd;
 extern volatile uint8_t gripper_cmd_status;
+extern volatile uint8_t wall_gripper_cmd;
+extern volatile uint8_t wall_gripper_cmd_status;
 extern uint8_t gripper_height;
 extern uint8_t cursor_pos;
 extern int32_t rack_distance_mm;
@@ -228,20 +230,22 @@ static void Set_BMS_CalibrationValue(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
-/* Runs one gripper_task request and waits for it. Response: 1 - done, 0 - failed, timeout or busy */
-static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
+/* Runs one task request and waits for it; cmd 0 (none) - invalid data.
+   Response: 1 - done, 0 - invalid data, failed, timeout or busy */
+static void RunTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status, uint8_t terminal_cmd,
+                       uint8_t cmd, uint32_t timeout_ms)
 {
   uint8_t status = 0;
 
-  if(gripper_cmd == GRIPPER_CMD_NONE){
-    gripper_cmd = cmd;
+  if(cmd != 0 && *task_cmd == 0){
+    *task_cmd = cmd;
 
     TickType_t start_time = xTaskGetTickCount();
-    while(gripper_cmd != GRIPPER_CMD_NONE && (xTaskGetTickCount() - start_time) < pdMS_TO_TICKS(timeout_ms)){
+    while(*task_cmd != 0 && (xTaskGetTickCount() - start_time) < pdMS_TO_TICKS(timeout_ms)){
       vTaskDelay(10);
     }
-    if(gripper_cmd == GRIPPER_CMD_NONE){
-      status = gripper_cmd_status;
+    if(*task_cmd == 0){
+      status = *task_status;
     }
   }
 
@@ -250,6 +254,18 @@ static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms
   terminal_response.data[0] = status;
   terminal_response.data_length = 1;
   Terminal.SendResponse(&terminal_response);
+}
+
+/* box_gripper_task.c request */
+static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
+{
+  RunTaskCmd(&gripper_cmd, &gripper_cmd_status, terminal_cmd, cmd, timeout_ms);
+}
+
+/* wall_gripper_task.c request */
+static void RunWallGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
+{
+  RunTaskCmd(&wall_gripper_cmd, &wall_gripper_cmd_status, terminal_cmd, cmd, timeout_ms);
 }
 
 /* Answer of a sequence that is not written yet: nothing moves */
@@ -265,7 +281,7 @@ static void NotImplemented(uint8_t cmd)
 /*  Box gripper  ------------------------------------------------------------*/
 
 /* BOX_GRIPPER_UP_MM / DOWN_MM, BOX_GRIPPER_PUMPS and BOX_VALVE_RELEASE_MS are in os_tasks.h:
-   the sequences of gripper_task.c use them too */
+   the sequences of box_gripper_task.c use them too */
 
 /* Same output assignment and mask bit order as lymunt-2026: pump i and valve i form a pair.
    The fourth pair (PO7/PO8) is used only by the debug pump / valve commands */
@@ -317,7 +333,7 @@ static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data
 static void BoxGripperGetWall(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GripperTask: gripper to the boxes, valves closed, pumps on, 5 cm slowly forward,
+   *  No data. BoxGripperTask: gripper to the boxes, valves closed, pumps on, 5 cm slowly forward,
    *  1 s pause, gripper up. Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
    */
   (void)data;
@@ -328,7 +344,7 @@ static void BoxGripperGetWall(uint8_t* data, uint8_t data_length)
 static void BoxGripperPutWall(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GripperTask: gripper down to the boxes, pumps off, valves open, 1 s pause,
+   *  No data. BoxGripperTask: gripper down to the boxes, pumps off, valves open, 1 s pause,
    *  5 cm slowly backward, valves closed. Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
    */
   (void)data;
@@ -359,8 +375,8 @@ static void BoxGripperRotate(uint8_t* data, uint8_t data_length)
 static void BoxGripperBuildDoor(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GripperTask builds the door from the three horizontal boxes: the left and the middle box
-   *  as two vertical towers, the right one across them (gripper_task.c, BuildDoor()).
+   *  No data. BoxGripperTask builds the door from the three horizontal boxes: the left and the middle box
+   *  as two vertical towers, the right one across them (box_gripper_task.c, BuildDoor()).
    *  Answers after the sequence: 1 - done, 0 - a step failed, timeout or busy.
    */
   (void)data;
@@ -454,18 +470,21 @@ static void GetImu(uint8_t* data, uint8_t data_length)
 
 static void WallGripperGetWall(uint8_t* data, uint8_t data_length)
 {
+  /*
+   *  No data. WallGripperTask: both servos (PWM1 / PWM2) open, 2 cm slowly forward, servos closed.
+   *  Answers after the sequence: 1 - done, 0 - the base did not get there, timeout or busy.
+   */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_WALL_GRIPPER_GET_WALL);
+  RunWallGripperCmd(BOARD_WALL_GRIPPER_GET_WALL, WALL_GRIPPER_CMD_GET_WALL, 10000);
 }
 
 static void WallGripperPutWall(uint8_t* data, uint8_t data_length)
 {
+  /*  No data. WallGripperTask (PWM1 / PWM2 servos); the sequence is not described yet: answers 0  */
   (void)data;
   (void)data_length;
-  /* TODO: the sequence is not described yet */
-  NotImplemented(BOARD_WALL_GRIPPER_PUT_WALL);
+  RunWallGripperCmd(BOARD_WALL_GRIPPER_PUT_WALL, WALL_GRIPPER_CMD_PUT_WALL, 10000);
 }
 
 /*  Debug commands: the API before the box gripper / gun / grail sequences, kept for teleop.py  ---*/

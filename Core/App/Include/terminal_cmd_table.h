@@ -59,7 +59,7 @@
 #define BOARD_GET_IMU                       0x14    /* [20] Last MPU-6050 sample: accel g, gyro deg/s, temperature */
 
 /*  Wall gripper  */
-#define BOARD_WALL_GRIPPER_GET_WALL         0x15    /* [21] Sequence, not implemented yet: answers 0 */
+#define BOARD_WALL_GRIPPER_GET_WALL         0x15    /* [21] Servos PWM1/PWM2 open, 2 cm forward, servos closed; answers after the sequence */
 #define BOARD_WALL_GRIPPER_PUT_WALL         0x16    /* [22] Sequence, not implemented yet: answers 0 */
 
 /*  Debug commands: the API before the sequences above, kept for tools/teleop.py  */

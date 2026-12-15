@@ -98,9 +98,14 @@ void StopAllActuators(void)
   /* All power outputs off, preserving the four L6474 reset control bits. */
   hw->spi_gpo->ResetOutputPin(SPI_GPO_ALL & ~(SPI_L6474_NRST1 | SPI_L6474_NRST2 |
       SPI_L6474_NRST3 | SPI_L6474_NRST4));
+  PWM.SetOutput_CC(PWM_OUTPUT_1, 0);
+  PWM.SetOutput_CC(PWM_OUTPUT_2, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
+  LL_GPIO_ResetOutputPin(GPIOD, PWM1_PD15 | PWM2_PD14);
   LL_GPIO_ResetOutputPin(GPIOA, PWM5_PA0 | PWM6_PA1);
+  PWM.Disable(PWM_OUTPUT_1);
+  PWM.Disable(PWM_OUTPUT_2);
   PWM.Disable(PWM_OUTPUT_5);
   PWM.Disable(PWM_OUTPUT_6);
   for (enum bus_devices_e dev = GRIPPER_TOP; dev <= DXL_MAGAZINE; ++dev)

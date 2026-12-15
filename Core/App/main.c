@@ -105,7 +105,9 @@ int main(void)
 	TIM5_PWM_Group5678_Init();
 	Impeller.Init(); /* PWM8 / TIM9, duty 0 at startup. */
 	PWM.SetGroupFrequency(PWM_GROUP_5678, 50);
-  /* No servo pulses until an explicit command. */
+  /* No servo pulses until an explicit command: PWM1/2 wall gripper (TIM4 is 50 Hz), PWM5/6 grail gripper. */
+  PWM.SetOutput_CC(PWM_OUTPUT_1, 0);
+  PWM.SetOutput_CC(PWM_OUTPUT_2, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
 
@@ -153,7 +155,8 @@ int main(void)
   GameTask.CreateTask(1);
   // DemoTask.CreateTask(3);
 
-  GripperTask.CreateTask(1);
+  BoxGripperTask.CreateTask(1);
+  WallGripperTask.CreateTask(1);
   GunTask.CreateTask(1);
   GrailGripperTask.CreateTask(1);
   ImuTask.CreateTask(1);

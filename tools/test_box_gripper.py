@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the actual gripper_task.c box gripper sequences with a simulated stepper, odometry and outputs."""
+"""Run the actual box_gripper_task.c box gripper sequences with a simulated stepper, odometry and outputs."""
 from pathlib import Path
 import os
 import re
@@ -336,7 +336,7 @@ with tempfile.TemporaryDirectory(prefix='eurobot-box-gripper-') as tmp:
                  'robot_gpio_defines.h', 'stm32f4xx_ll_gpio.h'):
         (folder / name).write_text('')
     (folder / 'std_def.h').write_text('#include <stdint.h>\n')
-    source = (ROOT / 'Core/OS_Tasks/gripper_task.c').read_text()
+    source = (ROOT / 'Core/OS_Tasks/box_gripper_task.c').read_text()
     (folder / 'test.c').write_text(stubs + source + harness)
     binary = folder / 'test'
     subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function',
