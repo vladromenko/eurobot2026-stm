@@ -58,15 +58,19 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define VERTICAL_WORKING_DIV        10
 #define VERTICAL_RAMP_MS            200
 #define VERTICAL_TIMEOUT_MS         4000    // the terminal handler waits a bit longer
+/* 0 - Stepper 1 does not move at all: every height move and the homing answer 0 at once,
+   the start only rotates the gripper. TODO: 1 to bring the moves back */
+#ifndef BOX_GRIPPER_STEPPER_ENABLED
+#define BOX_GRIPPER_STEPPER_ENABLED 0
+#endif
 /* Travel limit: Stepper 1 never goes above the upper switch (position 0) or more than this below it.
    Before homing the power-on position is taken for the switch. TODO: not measured */
 #define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
 #define CURSOR_SPEED                600
-/* The cursor turns the gripper 1.5 times its own angle: 60 deg of the servo is 90 deg of the gripper.
-   140 deg was horizontal turned by 180 deg (120 deg of the servo) from the right side */
-#define CURSOR_HOR_ANGLE            43
-#define CURSOR_VERT_ANGLE           133
+/* Checked on the robot: 133 deg is horizontal, 43 deg is vertical */
+#define CURSOR_HOR_ANGLE            133
+#define CURSOR_VERT_ANGLE           43
 
 #define PINION_SPEED                800
 #define PINION_START_ANGLE          148     // the middle of the rack until it is homed
@@ -212,6 +216,8 @@ static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_pos
     TickType_t start_time;
     uint8_t reached;
 
+    if (!BOX_GRIPPER_STEPPER_ENABLED)
+        return 0;
     // if (target_position > 0)
     //     target_position = 0;
     // if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
@@ -255,6 +261,8 @@ static uint8_t Home(const struct hw_instance_s* hw)
     uint8_t found = 0;
 
     homed = 0;
+    if (!BOX_GRIPPER_STEPPER_ENABLED)
+        return 0;
     if (!BOX_GRIPPER_TOP_SWITCH_ENABLED)
         return 0;   // no switch: never drive towards one
     if (BoxGripperTopSwitchPressed()) {
@@ -510,10 +518,10 @@ static void PrepareBeforeMatch(const struct hw_instance_s* hw)
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
     if (BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
         HomeRack(hw);
-    if (BOX_GRIPPER_TOP_SWITCH_ENABLED)
+    if (BOX_GRIPPER_TOP_SWITCH_ENABLED && BOX_GRIPPER_STEPPER_ENABLED)
         HomeAndPark(hw, 1);
     else
-        RotateGripper(hw, 1);   // no switch: the gripper is assumed at the top at power-on
+        RotateGripper(hw, 1);   // no switch or no stepper: the gripper is assumed at the top at power-on
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)

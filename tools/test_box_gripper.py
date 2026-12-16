@@ -80,6 +80,7 @@ static int32_t switch_phys = 1 << 30;
 static int switch_stuck;
 static int32_t pinion_now, pinion_goal, rack_switch_angle = -1000;
 static int rack_switch_stuck;
+#define BOX_GRIPPER_STEPPER_ENABLED 1   /* the moves are tested; the firmware may have them off */
 #ifndef LIMIT_SWITCHES_ENABLED
 #define LIMIT_SWITCHES_ENABLED 1
 #endif
