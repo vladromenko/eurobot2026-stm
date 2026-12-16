@@ -62,8 +62,8 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define CURSOR_SPEED                600
 /* The cursor turns the gripper 1.5 times its own angle: 60 deg of the servo is 90 deg of the gripper.
    140 deg was horizontal turned by 180 deg (120 deg of the servo) from the right side */
-#define CURSOR_HOR_ANGLE            20
-#define CURSOR_VERT_ANGLE           80
+#define CURSOR_HOR_ANGLE            35
+#define CURSOR_VERT_ANGLE           125
 
 #define PINION_SPEED                800
 #define PINION_START_ANGLE          148     // the middle of the rack until it is homed
