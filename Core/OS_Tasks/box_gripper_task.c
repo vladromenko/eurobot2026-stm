@@ -77,8 +77,8 @@ uint8_t rack_limit_side;                    // BOARD_RACK_SET_LIMIT: 0 - here is
    from the middle goes between the two angles linearly. ./calibrate_slider.sh measures the end angles
    (BOARD_RACK_SET_LIMIT keeps them until a reset) and prints them for here */
 #define PINION_MAX_ANGLE            300
-#define RACK_LEFT_ANGLE             0       // TODO: ./calibrate_slider.sh
-#define RACK_RIGHT_ANGLE            300     // TODO: ./calibrate_slider.sh
+#define RACK_LEFT_ANGLE             0
+#define RACK_RIGHT_ANGLE            300
 #define RACK_LENGTH_MM              150
 #define RACK_SPEED                  800
 #define RACK_JOG_SPEED              100     // BOARD_RACK_JOG: slow, ~65 deg/s
