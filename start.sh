@@ -4,7 +4,7 @@
 #   ./start.sh                                   keyboard control (W/A/S/D/Q/E base, M arm, T/Y impeller on/off,
 #                                                </> its PWM duty -/+5 %, 1/2 grail grippers, 3/4 grail lift up/down,
 #                                                U/J gripper height, H cursor, K/L rack, P/O pumps, N/Z valves, 5 IMU,
-#                                                6/7 magazine -/+ step, 8 its angle, 9 its torque off, 0 EMERGENCY STOP)
+#                                                6/7 magazine -/+ step, 8 its angle, 9 its PWM off, 0 EMERGENCY STOP)
 #                                                The mechanisms are driven by the debug commands 0x17..0x2B.
 #   ./start.sh --emergency-stop                  stop every mechanism and exit
 #   ./start.sh --sequence get-wall               run BOARD_BOX_GRIPPER_GET_WALL and exit (answers after the sequence)
@@ -25,9 +25,9 @@
 #   ./start.sh --impeller status                 state and duty read from the board
 #   ./start.sh --impeller-duty 60                set the duty only, the impeller is not turned on or off
 #   ./start.sh --pump-mask 7 --valve-mask 0      leave exactly these pumps / valve outputs on and exit (valve output on = closed)
-#   ./start.sh --magazine 150                    one magazine command and exit: turn to 150 deg (0..300), answers after the move
-#   ./start.sh --magazine status                 magazine angle read from the Dynamixel
-#   ./start.sh --magazine release                magazine torque off
+#   ./start.sh --magazine 150                    one magazine servo (PWM4) command and exit: turn to 150 deg (0..180)
+#   ./start.sh --magazine status                 the last magazine angle sent (the servo has no feedback)
+#   ./start.sh --magazine release                magazine PWM off: the servo does not hold
 #   ./start.sh --magazine-step 20                keyboard control with 6/7 turning the magazine by 20 deg
 set -euo pipefail
 

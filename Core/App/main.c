@@ -105,9 +105,11 @@ int main(void)
 	TIM5_PWM_Group5678_Init();
 	Impeller.Init(); /* PWM8 / TIM9, duty 0 at startup. */
 	PWM.SetGroupFrequency(PWM_GROUP_5678, 50);
-  /* No servo pulses until an explicit command: PWM1/2 wall gripper (TIM4 is 50 Hz), PWM5/6/7 grail gripper. */
+  /* No servo pulses until an explicit command: PWM1/2 wall gripper (TIM4 is 50 Hz), PWM4 gun magazine,
+     PWM5/6/7 grail gripper. */
   PWM.SetOutput_CC(PWM_OUTPUT_1, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_2, 0);
+  PWM.SetOutput_CC(PWM_OUTPUT_4, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_5, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_6, 0);
   PWM.SetOutput_CC(PWM_OUTPUT_7, 0);

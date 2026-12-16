@@ -106,7 +106,10 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define MAGAZINE_CMD_NONE           0
 #define MAGAZINE_CMD_MOVE           1
 #define MAGAZINE_CMD_RELEASE        2
-#define MAGAZINE_MAX_ANGLE          300
+#define MAGAZINE_MAX_ANGLE          180     // RC servo on PWM4
+/* BOARD_GUN_FIRE magazine angles, deg. TODO: calibrate with teleop keys 6/7 (BOARD_MAGAZINE_SET_ANGLE) */
+#define GUN_MAGAZINE_CLOSED_ANGLE   0       // the start position: the balls are held
+#define GUN_MAGAZINE_OPEN_ANGLE     90      // turned down: the balls fall out
 
 /* Box gripper height (box_gripper_task.c) */
 uint8_t BoxGripperTopSwitchPressed(void);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the actual gun_task.c magazine and firing logic with a simulated Dynamixel, impeller and tick counter."""
+"""Run the actual gun_task.c magazine and firing logic with a simulated RC servo, impeller and tick counter."""
 from pathlib import Path
 import os
 import re
@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 os_tasks = (ROOT / 'Core/OS_Tasks/Include/os_tasks.h').read_text()
-magazine_defines = '\n'.join(re.findall(r'#define MAGAZINE_\w+\s+\d+', os_tasks))
+magazine_defines = '\n'.join(re.findall(r'#define (?:GUN_)?MAGAZINE_\w+\s+\d+', os_tasks))
 
 stubs = r'''
 #include <stdint.h>
@@ -28,36 +28,16 @@ static TaskHandle_t xTaskCreateStatic(void (*f)(void*), const char* n, uint32_t 
 { (void)f; (void)n; (void)s; (void)a; (void)p; (void)b; (void)t; return 0; }
 struct os_task_base_s { void (*CreateTask)(UBaseType_t); TaskHandle_t (*GetTaskHandle)(void); };
 ''' + magazine_defines + r'''
-typedef int USART_TypeDef;
-static USART_TypeDef usart3;
-enum bus_devices_e { DXL_MAGAZINE, BUS_DEVICES_NUMBER };
-struct bus_device_s { USART_TypeDef* usart; uint8_t id; };
-static const struct bus_device_s bus_devices[BUS_DEVICES_NUMBER] = {[DXL_MAGAZINE] = {&usart3, 8}};
-
-static int speed_set, torque_on, torque_off, reads, wheel_mode, joint_mode;
-static int16_t last_speed;
-static uint16_t goal, present = 0;
-static uint8_t read_error;
-static void SetMovingSpeed(USART_TypeDef* u, uint8_t id, int16_t s) { assert(u == &usart3 && id == 8); last_speed = s; speed_set++; }
-static void SetWheelMode(USART_TypeDef* u, uint8_t id) { assert(u == &usart3 && id == 8); wheel_mode++; }
-static void SetJointMode(USART_TypeDef* u, uint8_t id) { assert(u == &usart3 && id == 8); joint_mode++; }
-static void SetAngle(USART_TypeDef* u, uint8_t id, uint16_t a) { assert(u == &usart3 && id == 8); goal = a; }
-static void TorqueEnable(USART_TypeDef* u, uint8_t id) { assert(u == &usart3 && id == 8); torque_on++; }
-static void TorqueDisable(USART_TypeDef* u, uint8_t id) { assert(u == &usart3 && id == 8); torque_off++; }
-static uint8_t GetAngle(USART_TypeDef* u, uint8_t id, uint16_t* a) { assert(u == &usart3 && id == 8); reads++; *a = present; return read_error; }
-struct dynamixel_ax_s {
-  void (*SetMovingSpeed)(USART_TypeDef*, uint8_t, int16_t);
-  void (*SetAngle)(USART_TypeDef*, uint8_t, uint16_t);
-  void (*TorqueEnable)(USART_TypeDef*, uint8_t);
-  void (*TorqueDisable)(USART_TypeDef*, uint8_t);
-  uint8_t (*GetAngle)(USART_TypeDef*, uint8_t, uint16_t*);
-  void (*SetWheelMode)(USART_TypeDef*, uint8_t);
-  void (*SetJointMode)(USART_TypeDef*, uint8_t);
-};
-static const struct dynamixel_ax_s ax = {SetMovingSpeed, SetAngle, TorqueEnable, TorqueDisable, GetAngle, SetWheelMode, SetJointMode};
-struct hw_instance_s { const struct dynamixel_ax_s* dynamixel_ax; const struct bus_device_s* bus_devices; };
-static const struct hw_instance_s hw = {&ax, bus_devices};
-static const struct hw_instance_s* GetHwInstance(void) { return &hw; }
+/* RC servo on PWM4: the last pulse angle, whether pulses are on */
+enum rc_servo_e { RC_SERVO_1, RC_SERVO_2, RC_SERVO_3, RC_SERVO_4 };
+static int servo_angle = -1, servo_on, servo_sets;
+static void SetServoAngle(enum rc_servo_e ch, uint32_t min_us, uint32_t max_us, uint32_t range, uint32_t angle)
+{ assert(ch == RC_SERVO_4 && min_us < max_us && range == MAGAZINE_MAX_ANGLE && angle <= range); servo_angle = (int)angle; servo_sets++; }
+static void ServoEnable(enum rc_servo_e ch) { assert(ch == RC_SERVO_4); servo_on = 1; }
+static void ServoDisable(enum rc_servo_e ch) { assert(ch == RC_SERVO_4); servo_on = 0; }
+static const struct { void (*SetServoAngle)(enum rc_servo_e, uint32_t, uint32_t, uint32_t, uint32_t);
+                      void (*Enable)(enum rc_servo_e); void (*Disable)(enum rc_servo_e); }
+    RC_Servo = {SetServoAngle, ServoEnable, ServoDisable};
 /* Impeller: a request is applied by Update(), as in impeller.c */
 enum impeller_state_e { IMPELLER_OFF = 0, IMPELLER_ON = 2 };
 static enum impeller_state_e requested, applied;
@@ -74,87 +54,78 @@ static const struct { void (*Update)(void); void (*TurnOn)(void); void (*TurnOff
 
 harness = r'''
 /* One GunTask cycle per 10 ms, in the order of Task() */
-static void run(int ms) { for (int i = 0; i < ms / 10; ++i) { Impeller.Update(); MagazineUpdate(&hw); GunUpdate(&hw); ticks += 10; } }
+static void run(int ms) { for (int i = 0; i < ms / 10; ++i) { Impeller.Update(); MagazineUpdate(); GunUpdate(); ticks += 10; } }
 
 int main(void) {
-    /* Move: speed, goal and torque are sent once, then the angle is polled every 50 ms */
-    magazine_target = 200; magazine_cmd = MAGAZINE_CMD_MOVE;
-    run(10);
-    assert(speed_set == 1 && last_speed == MAGAZINE_SPEED && goal == 200 && torque_on == 1 && reads == 0);
-    present = 120;
-    run(40);
-    assert(reads == 0 && magazine_cmd == MAGAZINE_CMD_MOVE);
-    run(10);
-    assert(reads == 1 && magazine_cmd == MAGAZINE_CMD_MOVE);
-    present = 197;  /* within 3 deg */
-    run(50);
-    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1 && torque_off == 0);
+    /* Nothing is sent before a command; the reported angle is the closed one */
+    run(500);
+    assert(servo_sets == 0 && !servo_on && magazine_angle == GUN_MAGAZINE_CLOSED_ANGLE);
 
-    /* Timeout after 4 s when the angle is never reached */
-    present = 0; magazine_target = 300; magazine_cmd = MAGAZINE_CMD_MOVE;
-    run(3990);
+    /* Move: the angle is sent at once, the answer after MAGAZINE_MOVE_MS (no feedback) */
+    magazine_target = 120; magazine_cmd = MAGAZINE_CMD_MOVE;
+    run(10);
+    assert(servo_angle == 120 && servo_on && magazine_angle == 120 && magazine_cmd == MAGAZINE_CMD_MOVE);
+    run(MAGAZINE_MOVE_MS - 20);
     assert(magazine_cmd == MAGAZINE_CMD_MOVE);
-    run(100);
-    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 0);
+    run(20);
+    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1 && servo_sets == 1);
 
-    /* A failed read ends the move with an error */
-    read_error = 1; magazine_target = 10; magazine_cmd = MAGAZINE_CMD_MOVE;
-    run(100);
-    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 0);
-    read_error = 0;
-
-    /* Release turns the torque off */
+    /* Release turns the pulses off, the last angle is kept */
     magazine_cmd = MAGAZINE_CMD_RELEASE;
     run(10);
-    assert(torque_off == 1 && magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1);
+    assert(!servo_on && magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1 && magazine_angle == 120);
 
-    /* Idle: nothing is sent */
-    int before = reads + speed_set + torque_on + torque_off;
-    run(500);
-    assert(reads + speed_set + torque_on + torque_off == before);
-
-    /* Fire: impeller on at once, the magazine waits for the spin-up, then turns in wheel mode */
-    speed_set = torque_on = torque_off = 0;
+    /* Fire: impeller on at once, the magazine opens after the spin-up, closes after the dump */
+    servo_sets = 0;
     gun_fire_request = 1;
     run(10);
-    assert(!gun_fire_request && requested == IMPELLER_ON && duty == GUN_IMPELLER_DUTY_PCT && wheel_mode == 0);
+    assert(!gun_fire_request && requested == IMPELLER_ON && duty == GUN_IMPELLER_DUTY_PCT && servo_sets == 0);
     run(GUN_SPIN_UP_MS - 20);
-    assert(applied == IMPELLER_ON && wheel_mode == 0 && speed_set == 0);
+    assert(applied == IMPELLER_ON && servo_sets == 0);
     run(20);
-    assert(wheel_mode == 1 && last_speed == GUN_MAGAZINE_SPEED && torque_on == 1);
+    assert(servo_sets == 1 && servo_angle == GUN_MAGAZINE_OPEN_ANGLE && servo_on);
 
-    /* While firing: a second fire request changes nothing, angle commands are refused */
+    /* While dumping: a second fire request changes nothing, angle commands are refused */
     gun_fire_request = 1;
-    magazine_cmd = MAGAZINE_CMD_MOVE;
-    run(1000);
-    assert(wheel_mode == 1 && speed_set == 1 && magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 0);
+    magazine_target = 30; magazine_cmd = MAGAZINE_CMD_MOVE;
+    run(GUN_DUMP_MS - 30);
+    assert(servo_sets == 1 && servo_angle == GUN_MAGAZINE_OPEN_ANGLE && magazine_cmd == MAGAZINE_CMD_NONE
+           && magazine_cmd_status == 0);
+    run(30);
+    assert(servo_sets == 2 && servo_angle == GUN_MAGAZINE_CLOSED_ANGLE && magazine_angle == GUN_MAGAZINE_CLOSED_ANGLE);
 
-    /* Impeller off (match end / emergency stop): magazine stopped, back to joint mode, torque off */
+    /* Closed again: the impeller stays on, the magazine is not moved any more, angle commands work */
+    run(1000);
+    assert(applied == IMPELLER_ON && servo_sets == 2);
+    magazine_target = 30; magazine_cmd = MAGAZINE_CMD_MOVE;
+    run(MAGAZINE_MOVE_MS + 10);
+    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1 && servo_angle == 30);
     Impeller.TurnOff();
     run(20);
-    assert(last_speed == 0 && torque_off == 1 && joint_mode == 1);
-    run(1000);
-    assert(joint_mode == 1 && wheel_mode == 1);
 
-    /* Stopped during the spin-up: the magazine never turns */
+    /* Stopped during the spin-up: the magazine never opens */
+    servo_sets = 0;
     gun_fire_request = 1;
     run(500);
     Impeller.TurnOff();
-    run(GUN_SPIN_UP_MS);
-    assert(wheel_mode == 1 && joint_mode == 1);
+    run(GUN_SPIN_UP_MS + GUN_DUMP_MS);
+    assert(servo_sets == 0);
 
-    /* Angle commands work again after firing */
-    present = 50; magazine_target = 50; magazine_cmd = MAGAZINE_CMD_MOVE;
-    run(100);
-    assert(magazine_cmd == MAGAZINE_CMD_NONE && magazine_cmd_status == 1);
+    /* Stopped while open (match end, emergency stop): the magazine is not moved afterwards */
+    gun_fire_request = 1;
+    run(GUN_SPIN_UP_MS + 100);
+    assert(servo_sets == 1 && servo_angle == GUN_MAGAZINE_OPEN_ANGLE);
+    Impeller.TurnOff();
+    run(GUN_DUMP_MS + 100);
+    assert(servo_sets == 1);
 
-    puts("PASS: magazine move/hold, polling, timeout, read error, release; gun fire spin-up, wheel mode, stop, refusals");
+    puts("PASS: magazine servo move/release, gun fire spin-up, open, dump, close, stop, refusals");
 }
 '''
 
 with tempfile.TemporaryDirectory(prefix='eurobot-gun-') as tmp:
     folder = Path(tmp)
-    for name in ('os_tasks.h', 'impeller.h', 'dynamixel_ax.h', 'bus_device.h', 'hw_instance.h'):
+    for name in ('os_tasks.h', 'impeller.h', 'rc_servo.h'):
         (folder / name).write_text('')
     source = (ROOT / 'Core/OS_Tasks/gun_task.c').read_text()
     (folder / 'test.c').write_text(stubs + source + harness)

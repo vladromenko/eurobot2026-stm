@@ -68,6 +68,7 @@ extern volatile uint8_t grail_lift_homed;
 extern volatile uint8_t magazine_cmd;
 extern volatile uint8_t magazine_cmd_status;
 extern volatile uint16_t magazine_target;
+extern volatile uint16_t magazine_angle;
 extern volatile uint8_t gun_fire_request;
 
 
@@ -427,8 +428,8 @@ static void BoxGripperDown(uint8_t* data, uint8_t data_length)
 static void GunFire(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GunTask: impeller on, 2.5 s spin-up, then the magazine turns continuously.
-   *  Answers 1 at once; firing lasts until the impeller is turned off (match end, emergency stop).
+   *  No data. GunTask: impeller on, 2.5 s spin-up, the magazine opens, the balls fall out, it closes again.
+   *  Answers 1 at once; the impeller stays on until the match end or an emergency stop.
    */
   struct terminal_response_s terminal_response;
 
@@ -752,7 +753,7 @@ static void RunMagazineCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_m
 
 static void MagazineSetAngle(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0..1] - angle, deg (uint16, 0..300)  */
+  /*  data[0..1] - angle, deg (uint16, 0..180)  */
   uint16_t angle = 0;
   uint8_t valid = 0;
 
@@ -767,17 +768,15 @@ static void MagazineSetAngle(uint8_t* data, uint8_t data_length)
 
 static void MagazineGetAngle(uint8_t* data, uint8_t data_length)
 {
-  /*  Response: [bus error (0 - ok), angle deg (uint16)], read directly like AX_GetAngle  */
-  const struct hw_instance_s* hw = GetHwInstance();
-  const struct bus_device_s* d = &hw->bus_devices[DXL_MAGAZINE];
-  uint16_t angle = 0;
+  /*  Response: [0, angle deg (uint16)] - the last angle sent to the servo, it has no position feedback  */
+  uint16_t angle = magazine_angle;
   struct terminal_response_s terminal_response;
 
   (void)data;
   (void)data_length;
 
   terminal_response.cmd = BOARD_MAGAZINE_GET_ANGLE;
-  terminal_response.data[0] = hw->dynamixel_ax->GetAngle(d->usart, d->id, &angle);
+  terminal_response.data[0] = 0;
   Word16_ToByte(&angle, &terminal_response.data[1]);
   terminal_response.data_length = 3;
   Terminal.SendResponse(&terminal_response);

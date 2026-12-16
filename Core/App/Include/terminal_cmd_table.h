@@ -50,7 +50,7 @@
 #define BOARD_BOX_GRIPPER_DOWN              0x11    /* [17] Stepper 1 down until the boxes touch the ground; answers after the move */
 
 /*  Gun: impeller and ball magazine  */
-#define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 2.5 s spin-up, magazine turns until the match end / emergency stop; answers 1 at once */
+#define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 2.5 s spin-up, magazine opens, balls fall out, magazine closes; answers 1 at once */
 
 /*  Grail gripper: pick (PWM5), table (PWM6) and lift (PWM7) servos, stepper lift on Stepper 2  */
 #define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Grab, lift to the top switches, put on the table; answers after the sequence */
@@ -79,9 +79,9 @@
 #define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Gripper along the rack (pinion), int32 mm from the middle, +-75, between the end angles */
 #define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Valve outputs on (normally open valves: closed), bits 0-3 = outputs 2/4/6/8; no data - 1-3 */
 #define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Valve outputs off (valves open); no data - all four */
-#define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [39] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
-#define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [40] Read the magazine: status (0 ok), angle deg (uint16) */
-#define BOARD_MAGAZINE_RELEASE              0x29    /* [41] Magazine torque off */
+#define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [39] Magazine servo (PWM4) angle, deg (uint16, 0..180); answers after 0.5 s: 1 done, 0 bad angle/busy firing */
+#define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [40] Magazine: 0, the last angle sent, deg (uint16) */
+#define BOARD_MAGAZINE_RELEASE              0x29    /* [41] Magazine servo pulses off */
 #define BOARD_BOX_GRIPPER_HOME              0x2A    /* [42] Home the height by the upper limit switch, then the start height; answers after */
 #define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper switch, homed, height mm above the floor (int16), rack switch, rack homed */
 

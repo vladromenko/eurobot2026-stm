@@ -31,7 +31,6 @@ const struct bus_device_s bus_devices[BUS_DEVICES_NUMBER] = {[ MAXON_MOTOR_1] = 
                                                              [   GRIPPER_TOP] = {USART3,  103},
                                                              [GRIPPER_BOTTOM] = {USART3,  102},
                                                              [  GRIPPER_CURSOR] = {USART3,   13},
-                                                             [  GRIPPER_PINION] = {USART3,  106},
-                                                             [   DXL_MAGAZINE] = {USART3,    8}};
+                                                             [  GRIPPER_PINION] = {USART3,  106}};
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

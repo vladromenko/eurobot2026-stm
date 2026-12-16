@@ -52,9 +52,9 @@ GRIPPER_TIMEOUT = 8.0
 # Box gripper height above the floor: BOX_GRIPPER_DOWN_MM .. BOX_GRIPPER_TOP_MM in os_tasks.h
 GRIPPER_MIN_MM = 210
 GRIPPER_MAX_MM = 330
-# The firmware answers the magazine move after it, it gives up after 4 s.
+# Magazine RC servo (PWM4): the firmware answers 0.5 s after the angle is sent, there is no feedback.
 MAGAZINE_TIMEOUT = 5.0
-MAGAZINE_MAX_ANGLE = 300
+MAGAZINE_MAX_ANGLE = 180
 # Pinion range 0..300 deg from 148 deg at 3.979 deg/mm
 # The rack (slider) is 150 mm, positions from its middle (RACK_LENGTH_MM in box_gripper_task.c)
 RACK_MIN_MM, RACK_MAX_MM = -75, 75
@@ -87,7 +87,7 @@ HELP = [
     'T / Y      импеллер вкл / выкл     < / >     скважность импеллера -/+ 5 %',
     '/          состояние импеллера',
     '1 / 2      pick / столик грааля    3 / 4      лифт грааля вверх / вниз',
-    '6 / 7      магазин -/+ шаг         8 / 9      магазин: угол / снять момент',
+    '6 / 7      магазин -/+ шаг         8 / 9      магазин: угол / снять ШИМ',
     '0          ЭКСТРЕННАЯ ОСТАНОВКА всех механизмов',
     'X, Esc     выход (нулевая скорость; импеллер выключается, если включён)',
 ]
@@ -297,16 +297,16 @@ class Robot:
         finally:
             self.timeout = timeout
         if data != b'\x01':
-            raise RuntimeError(f'магазин не дошёл до {angle}° (таймаут, ошибка шины или занят)')
+            raise RuntimeError(f'магазин: {angle}° не принят (занят стрельбой)')
         return f'{angle}°'
 
     def magazine_release(self):
         if self.request(BOARD_MAGAZINE_RELEASE) != b'\x01':
-            raise RuntimeError('магазин: момент не снят')
-        return 'момент снят'
+            raise RuntimeError('магазин: ШИМ не снят')
+        return 'ШИМ снят, серва не держит'
 
     def magazine_step(self, step):
-        """Relative move from the measured angle, clamped to 0..300 deg."""
+        """Relative move from the last angle sent, clamped to 0..180 deg."""
         angle = min(max(self.magazine_angle() + step, 0), MAGAZINE_MAX_ANGLE)
         return self.magazine_set(angle)
 
@@ -635,7 +635,7 @@ def main():
     parser.add_argument('--gripper-step', type=int, default=10, help='ход гриппера на клавишу U/J, мм (1..255)')
     parser.add_argument('--rack-step', type=int, default=5, help='ход по рейке на клавишу K/L, мм')
     parser.add_argument('--grail-step', type=int, default=10, help='ход лифта грааля на клавишу 3/4, мм (1..255)')
-    parser.add_argument('--magazine-step', type=int, default=10, help='поворот магазина на клавишу 6/7, градусы (1..300)')
+    parser.add_argument('--magazine-step', type=int, default=10, help='поворот магазина на клавишу 6/7, градусы (1..180)')
     parser.add_argument('--rotate', choices=('0', '1'),
                         help='поворот гриппера коробок (BOARD_BOX_GRIPPER_ROTATE): 0 вертикально, 1 горизонтально; '
                              'печатает угол курсора после поворота')
@@ -645,9 +645,9 @@ def main():
     parser.add_argument('--switches', nargs='?', const='status', choices=('status', 'watch'),
                         help='состояние всех концевиков (читаются, даже если отключены в прошивке); '
                              'watch - 5 раз в секунду до Ctrl+C, нажимать рукой')
-    parser.add_argument('--magazine', metavar='0..300|status|release',
-                        help='одна команда магазину и выход: угол в градусах, status — прочитать угол, '
-                             'release — снять момент')
+    parser.add_argument('--magazine', metavar='0..180|status|release',
+                        help='одна команда серве магазина (PWM4) и выход: угол в градусах, status — последний '
+                             'отправленный угол, release — снять ШИМ')
     parser.add_argument('--impeller', choices=('on', 'off', 'status'),
                         help='отправить одну команду импеллеру и выйти, без клавиатурного управления')
     parser.add_argument('--impeller-duty', '--impeller-speed', dest='impeller_duty', type=int,
@@ -679,13 +679,13 @@ def main():
     if not 0 < args.gripper_step <= 255 or args.rack_step <= 0:
         parser.error('--gripper-step должен быть 1..255 мм, --rack-step > 0')
     if not 0 < args.magazine_step <= MAGAZINE_MAX_ANGLE:
-        parser.error('--magazine-step должен быть 1..300 градусов')
+        parser.error('--magazine-step должен быть 1..180 градусов')
     if args.cursor is not None and args.cursor not in ('status', 'watch'):
         if not args.cursor.isdigit() or int(args.cursor) > 300:
             parser.error('--cursor: status, watch или угол 0..300 градусов')
     if args.magazine is not None and args.magazine not in ('status', 'release'):
         if not args.magazine.isdigit() or int(args.magazine) > MAGAZINE_MAX_ANGLE:
-            parser.error('--magazine: угол 0..300 градусов, status или release')
+            parser.error('--magazine: угол 0..180 градусов, status или release')
     if not 0 < args.grail_step <= 255:
         parser.error('--grail-step должен быть 1..255 мм')
     if min(args.linear, args.angular, args.linear_step, args.angular_step, args.timeout) <= 0:
