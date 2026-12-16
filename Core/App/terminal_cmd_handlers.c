@@ -233,9 +233,8 @@ static void Set_BMS_CalibrationValue(uint8_t* data, uint8_t data_length)
 }
 
 /* Runs one task request and waits for it; cmd 0 (none) - invalid data.
-   Response: 1 - done, 0 - invalid data, failed, timeout or busy */
-static void RunTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status, uint8_t terminal_cmd,
-                       uint8_t cmd, uint32_t timeout_ms)
+   Returns 1 - done, 0 - invalid data, failed, timeout or busy; RunTaskCmd sends it as the response */
+static uint8_t WaitTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status, uint8_t cmd, uint32_t timeout_ms)
 {
   uint8_t status = 0;
 
@@ -250,10 +249,15 @@ static void RunTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status
       status = *task_status;
     }
   }
+  return status;
+}
 
+static void RunTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status, uint8_t terminal_cmd,
+                       uint8_t cmd, uint32_t timeout_ms)
+{
   struct terminal_response_s terminal_response;
   terminal_response.cmd = terminal_cmd;
-  terminal_response.data[0] = status;
+  terminal_response.data[0] = WaitTaskCmd(task_cmd, task_status, cmd, timeout_ms);
   terminal_response.data_length = 1;
   Terminal.SendResponse(&terminal_response);
 }
@@ -262,6 +266,23 @@ static void RunTaskCmd(volatile uint8_t* task_cmd, volatile uint8_t* task_status
 static void RunGripperCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
 {
   RunTaskCmd(&gripper_cmd, &gripper_cmd_status, terminal_cmd, cmd, timeout_ms);
+}
+
+/* Box gripper rotation (cursor Dynamixel), then its angle read back, so the horizontal and vertical angles
+   can be checked on the robot. Response: [status, bus error (0 - ok), angle deg (uint16)] */
+static void RunCursorCmd(uint8_t terminal_cmd, uint8_t cmd)
+{
+  const struct hw_instance_s* hw = GetHwInstance();
+  struct terminal_response_s terminal_response;
+  uint16_t angle = 0;
+
+  terminal_response.cmd = terminal_cmd;
+  terminal_response.data[0] = WaitTaskCmd(&gripper_cmd, &gripper_cmd_status, cmd, 2000);
+  terminal_response.data[1] = hw->dynamixel_ax->GetAngle(hw->bus_devices[GRIPPER_CURSOR].usart,
+                                                          hw->bus_devices[GRIPPER_CURSOR].id, &angle);
+  Word16_ToByte(&angle, &terminal_response.data[2]);
+  terminal_response.data_length = 4;
+  Terminal.SendResponse(&terminal_response);
 }
 
 /* wall_gripper_task.c request */
@@ -356,12 +377,12 @@ static void BoxGripperTurnOffPumps(uint8_t* data, uint8_t data_length)
 
 static void BoxGripperRotate(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0] - 0 vertical, 1 horizontal (cursor dynamixel)  */
+  /*  data[0] - 0 vertical, 1 horizontal (cursor dynamixel). Response: [status, bus error, angle deg (uint16)]  */
   uint8_t valid = (data_length >= 1 && data[0] <= 1);
 
   if(valid && gripper_cmd == GRIPPER_CMD_NONE)
     cursor_pos = data[0];
-  RunGripperCmd(BOARD_BOX_GRIPPER_ROTATE, valid ? GRIPPER_CMD_CURSOR : GRIPPER_CMD_NONE, 2000);
+  RunCursorCmd(BOARD_BOX_GRIPPER_ROTATE, valid ? GRIPPER_CMD_CURSOR : GRIPPER_CMD_NONE);
 }
 
 static void BoxGripperBuildDoor(uint8_t* data, uint8_t data_length)
@@ -684,7 +705,7 @@ static void ToggleCursor(uint8_t* data, uint8_t data_length)
   /*  data[0] - 1 horizontal, 0 vertical  */
   if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
     cursor_pos = data[0];
-  RunGripperCmd(BOARD_TOGGLE_CURSOR, (data_length >= 1) ? GRIPPER_CMD_CURSOR : GRIPPER_CMD_NONE, 2000);
+  RunCursorCmd(BOARD_TOGGLE_CURSOR, (data_length >= 1) ? GRIPPER_CMD_CURSOR : GRIPPER_CMD_NONE);
 }
 
 static void SlideGripper(uint8_t* data, uint8_t data_length)

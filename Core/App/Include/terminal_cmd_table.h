@@ -44,7 +44,7 @@
 #define BOARD_BOX_GRIPPER_PUT_WALL          0x0B    /* [11] Gripper down, pumps off, valves released, back off, up; answers after the sequence */
 #define BOARD_BOX_GRIPPER_TURN_ON_PUMPS     0x0C    /* [12] pump mask 0..7 (bit i = pump i, left to right): valves closed, then pumps on */
 #define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..7: pumps off, then valves open for 300 ms to release the vacuum */
-#define BOARD_BOX_GRIPPER_ROTATE            0x0E    /* [14] pos: 0 vertical, 1 horizontal (cursor dynamixel); answers after the move */
+#define BOARD_BOX_GRIPPER_ROTATE            0x0E    /* [14] pos: 0 vertical, 1 horizontal (cursor dynamixel); answers after the move: status, bus error, angle */
 #define BOARD_BOX_GRIPPER_BUILD_DOOR        0x0F    /* [15] Two vertical towers and a box across them; answers after the sequence */
 #define BOARD_BOX_GRIPPER_UP                0x10    /* [16] Stepper 1 up until the boxes can rotate clear of the ground; answers after the move */
 #define BOARD_BOX_GRIPPER_DOWN              0x11    /* [17] Stepper 1 down until the boxes touch the ground; answers after the move */
@@ -75,7 +75,7 @@
 #define BOARD_GRAIL_LIFT_UP                 0x20    /* [32] Raise the grail lift (Stepper 2) by N mm */
 #define BOARD_GRAIL_LIFT_DOWN               0x21    /* [33] Lower the grail lift (Stepper 2) by N mm */
 #define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm from the power-on position */
-#define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical */
+#define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical; answers status, bus error, angle */
 #define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Slide the gripper along the rack (pinion dynamixel), int32 mm */
 #define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
 #define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Turn off valves; no data - all four */

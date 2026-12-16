@@ -10,6 +10,9 @@
 #   ./start.sh --sequence get-wall               run BOARD_BOX_GRIPPER_GET_WALL and exit (answers after the sequence)
 #   ./start.sh --sequence put-wall               run BOARD_BOX_GRIPPER_PUT_WALL and exit
 #   ./start.sh --sequence build-door             run BOARD_BOX_GRIPPER_BUILD_DOOR and exit (up to a minute)
+#   ./start.sh --rotate 1                        box gripper horizontal (0 - vertical), prints the cursor angle after it
+#   ./start.sh --cursor status                   cursor angle (Dynamixel ID 13); --cursor 175 - turn it to 175 deg
+#   ./start.sh --cursor watch                    cursor angle 5 times a second; turn it by hand after --emergency-stop
 #   ./start.sh --box-state                       box gripper: upper limit switch, homed, height above the floor
 #   ./start.sh --sequence home                   home the box gripper height by the upper limit switch
 #   ./start.sh --sequence place-grail            run BOARD_GRAIL_GRIPPER_PLACE_GRAIL and exit (up to a minute)

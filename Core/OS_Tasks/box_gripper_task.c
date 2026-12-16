@@ -60,8 +60,8 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
 #define CURSOR_SPEED                600
-#define CURSOR_HOR_ANGLE            230     // turned by 180 deg from 50: the other side of the same axis
-#define CURSOR_VERT_ANGLE           140
+#define CURSOR_HOR_ANGLE            140
+#define CURSOR_VERT_ANGLE           50
 
 #define PINION_SPEED                800
 #define PINION_START_ANGLE          148     // the middle of the rack until it is homed

@@ -15,6 +15,10 @@ BOARD_SET_COORD = 0x06
 BOARD_GET_COORD = 0x07
 BOARD_GET_BATTERY_STATE = 0x08
 BOARD_GET_IMU = 0x14
+BOARD_AX_GET_ANGLE = 0x02
+BOARD_AX_SET_ANGLE = 0x03
+BOARD_BOX_GRIPPER_ROTATE = 0x0E
+CURSOR_ID = 13  # box gripper rotation, Dynamixel AX on USART3
 # Sequences (one command runs several mechanisms), started once from the command line
 SEQUENCES = {'get-wall': (0x0A, 16.0), 'put-wall': (0x0B, 16.0), 'build-door': (0x0F, 62.0), 'gun-fire': (0x12, 1.0),
              'place-grail': (0x13, 62.0), 'home': (0x2A, 32.0)}  # name: (code, answer timeout s)
@@ -232,6 +236,34 @@ class Robot:
         ax, ay, az, gx, gy, gz, temp = struct.unpack('<7f', data[1:29])
         return (f'a=({ax:+.2f} {ay:+.2f} {az:+.2f}) g  '
                 f'w=({gx:+.1f} {gy:+.1f} {gz:+.1f}) °/с  {temp:.1f} °C')
+
+    def cursor_move(self, command, horizontal):
+        """Rotation of the box gripper; the firmware answers [status, bus error, angle] after the move."""
+        timeout, self.timeout = self.timeout, GRIPPER_TIMEOUT
+        try:
+            data = self.request(command, bytes([1 if horizontal else 0]))
+        finally:
+            self.timeout = timeout
+        position = 'горизонтально' if horizontal else 'вертикально'
+        if len(data) == 4:
+            angle = f'{struct.unpack("<H", data[2:4])[0]}°' if data[1] == 0 else 'угол не прочитан'
+            if data[0] != 1:
+                raise RuntimeError(f'{position}: не дошёл, сейчас {angle}')
+            return f'{position}, {angle}'
+        if data != b'\x01':   # older firmware: 1 byte
+            raise RuntimeError(f'{position}: не дошёл (таймаут, ошибка шины или занят)')
+        return position
+
+    def cursor_angle(self):
+        data = self.request(BOARD_AX_GET_ANGLE, bytes([CURSOR_ID]))
+        if len(data) != 3 or data[0]:
+            raise RuntimeError('курсор (ID 13) не отвечает')
+        return struct.unpack('<H', data[1:3])[0]
+
+    def cursor_set(self, angle):
+        self.request(BOARD_AX_SET_ANGLE, bytes([CURSOR_ID]) + struct.pack('<H', angle))
+        time.sleep(1.0)
+        return self.cursor_angle()
 
     def magazine_angle(self):
         data = self.request(BOARD_MAGAZINE_GET_ANGLE)
@@ -470,8 +502,7 @@ class Teleop:
                 self.gripper_height = height
         elif char == 'h':
             horizontal = not self.cursor_horizontal
-            if self.call('курсор ' + ('горизонтально' if horizontal else 'вертикально'),
-                         lambda: self.robot.gripper_move(BOARD_TOGGLE_CURSOR, bytes([1 if horizontal else 0]), 'курсор')):
+            if self.call('курсор', lambda: self.robot.cursor_move(BOARD_TOGGLE_CURSOR, horizontal)):
                 self.cursor_horizontal = horizontal
         elif char in '67':
             step = self.args.magazine_step if char == '7' else -self.args.magazine_step
@@ -586,6 +617,12 @@ def main():
     parser.add_argument('--rack-step', type=int, default=5, help='ход по рейке на клавишу K/L, мм')
     parser.add_argument('--grail-step', type=int, default=10, help='ход лифта грааля на клавишу 3/4, мм (1..255)')
     parser.add_argument('--magazine-step', type=int, default=10, help='поворот магазина на клавишу 6/7, градусы (1..300)')
+    parser.add_argument('--rotate', choices=('0', '1'),
+                        help='поворот гриппера коробок (BOARD_BOX_GRIPPER_ROTATE): 0 вертикально, 1 горизонтально; '
+                             'печатает угол курсора после поворота')
+    parser.add_argument('--cursor', metavar='status|watch|0..300',
+                        help='курсор гриппера коробок (Dynamixel ID 13): status - угол, watch - угол 5 раз в секунду '
+                             'до Ctrl+C (повернуть рукой после --emergency-stop), число - встать на этот угол')
     parser.add_argument('--magazine', metavar='0..300|status|release',
                         help='одна команда магазину и выход: угол в градусах, status — прочитать угол, '
                              'release — снять момент')
@@ -621,6 +658,9 @@ def main():
         parser.error('--gripper-step должен быть 1..255 мм, --rack-step > 0')
     if not 0 < args.magazine_step <= MAGAZINE_MAX_ANGLE:
         parser.error('--magazine-step должен быть 1..300 градусов')
+    if args.cursor is not None and args.cursor not in ('status', 'watch'):
+        if not args.cursor.isdigit() or int(args.cursor) > 300:
+            parser.error('--cursor: status, watch или угол 0..300 градусов')
     if args.magazine is not None and args.magazine not in ('status', 'release'):
         if not args.magazine.isdigit() or int(args.magazine) > MAGAZINE_MAX_ANGLE:
             parser.error('--magazine: угол 0..300 градусов, status или release')
@@ -649,6 +689,26 @@ def main():
                 if mask is not None:
                     robot.vacuum_mask(on_cmd, off_cmd, mask)
                     print(f'OK: {title}, маска {mask:#x}')
+            return
+        if args.rotate is not None:
+            print('OK: гриппер ' + Robot(port, args.timeout).cursor_move(BOARD_BOX_GRIPPER_ROTATE, args.rotate == '1'))
+            return
+        if args.cursor is not None:
+            robot = Robot(port, args.timeout)
+            if args.cursor == 'status':
+                print(f'OK: курсор {robot.cursor_angle()}°')
+            elif args.cursor == 'watch':
+                print('Угол курсора, Ctrl+C - выход. Повернуть рукой можно после --emergency-stop (момент снят).')
+                while True:
+                    try:
+                        text = f'{robot.cursor_angle():3d}°'
+                    except RuntimeError as error:
+                        text = str(error)
+                        port.reset_input_buffer()
+                    print(f'\rкурсор {text}    ', end='', flush=True)
+                    time.sleep(0.2)
+            else:
+                print(f'OK: курсор поставлен на {args.cursor}°, сейчас {robot.cursor_set(int(args.cursor))}°')
             return
         if args.magazine is not None:
             robot = Robot(port, args.timeout)
