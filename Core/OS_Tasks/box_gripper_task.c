@@ -67,7 +67,7 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
    Without the switch the power-on position is the top */
 #define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
-#define CURSOR_SPEED                600
+#define CURSOR_SPEED                200     // AX moving speed, 0.111 rpm per unit: 90 deg in ~0.7 s
 #define CURSOR_HOR_ANGLE            43
 #define CURSOR_VERT_ANGLE           133
 
