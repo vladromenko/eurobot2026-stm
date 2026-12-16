@@ -5,7 +5,7 @@
 #   ./test_complex_cmds.sh                          keyboard: 1 get-wall, 2 put-wall, 3 build-door, 4/5 pumps on/off,
 #                                                   6/7 rotate vertical/horizontal, 8/9 up/down, 0 EMERGENCY STOP,
 #                                                   h home, s state, g gun-fire, w/e wall get/put, p place-grail,
-#                                                   i imu, c coord, a cursor angle, n ping, ? keys, x exit
+#                                                   i imu, c coord, a cursor angle, l switches, n ping, ? keys, x exit
 #   ./test_complex_cmds.sh --list                   list of the commands and keys
 #   ./test_complex_cmds.sh state                    upper limit switch, homed, gripper height
 #   ./test_complex_cmds.sh home                     home the box gripper height by the upper limit switch

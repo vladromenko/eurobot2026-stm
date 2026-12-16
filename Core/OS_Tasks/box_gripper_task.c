@@ -33,8 +33,11 @@
 #include "robot_gpio_defines.h"
 #include "stm32f4xx_ll_gpio.h"
 
-#if !defined(LIMIT_SWITCHES_ENABLED)
-#error "LIMIT_SWITCHES_ENABLED is not defined (robot_gpio_defines.h)"
+#if !defined(BOX_GRIPPER_TOP_SWITCH_ENABLED)
+#error "BOX_GRIPPER_TOP_SWITCH_ENABLED is not defined (robot_gpio_defines.h)"
+#endif
+#if !defined(BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
+#error "BOX_GRIPPER_SLIDE_SWITCH_ENABLED is not defined (robot_gpio_defines.h)"
 #endif
 
 /* Set by the terminal commands, gripper_cmd is cleared by the task when done */
@@ -133,10 +136,11 @@ static int32_t RackLimit(int32_t angle)
 }
 
 
+/* The switch inputs are read whatever the *_SWITCH_ENABLED flags are, so they can be checked by hand:
+   with 0 Home() and HomeRack() return before reading them */
 uint8_t BoxGripperTopSwitchPressed(void)
 {
-    return LIMIT_SWITCHES_ENABLED &&
-           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14) ? 1 : 0)
+    return (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14) ? 1 : 0)
            == BOX_GRIPPER_TOP_SWITCH_PRESSED;
 }
 
@@ -147,8 +151,7 @@ uint8_t BoxGripperHomed(void)
 
 uint8_t BoxGripperSlideSwitchPressed(void)
 {
-    return LIMIT_SWITCHES_ENABLED &&
-           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT, BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1) ? 1 : 0)
+    return (LL_GPIO_IsInputPinSet(BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT, BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1) ? 1 : 0)
            == BOX_GRIPPER_SLIDE_SWITCH_PRESSED;
 }
 
@@ -252,7 +255,7 @@ static uint8_t Home(const struct hw_instance_s* hw)
     uint8_t found = 0;
 
     homed = 0;
-    if (!LIMIT_SWITCHES_ENABLED)
+    if (!BOX_GRIPPER_TOP_SWITCH_ENABLED)
         return 0;   // no switch: never drive towards one
     if (BoxGripperTopSwitchPressed()) {
         MoveVerticalTo(hw, hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) - HOMING_CLEAR_MM * VERTICAL_MM_TO_STEPS);
@@ -363,7 +366,7 @@ static uint8_t HomeRack(const struct hw_instance_s* hw)
     uint8_t found = 0;
 
     rack_homed = 0;
-    if (!LIMIT_SWITCHES_ENABLED)
+    if (!BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
         return 0;   // no switch: the middle stays at PINION_START_ANGLE
     if (BoxGripperSlideSwitchPressed()) {
         SlideGripperBy(hw, away * RACK_HOMING_CLEAR_MM);
@@ -505,12 +508,12 @@ static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
     hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
-    if (LIMIT_SWITCHES_ENABLED) {
+    if (BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
         HomeRack(hw);
+    if (BOX_GRIPPER_TOP_SWITCH_ENABLED)
         HomeAndPark(hw, 1);
-    } else {
-        RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
-    }
+    else
+        RotateGripper(hw, 1);   // no switch: the gripper is assumed at the top at power-on
 }
 
 static void ToggleGripper(const struct hw_instance_s* hw)

@@ -13,6 +13,8 @@
 #   ./start.sh --rotate 1                        box gripper horizontal (0 - vertical), prints the cursor angle after it
 #   ./start.sh --cursor status                   cursor angle (Dynamixel ID 13); --cursor 175 - turn it to 175 deg
 #   ./start.sh --cursor watch                    cursor angle 5 times a second; turn it by hand after --emergency-stop
+#   ./start.sh --switches                        all four limit switches: pressed / released, homed (read even when disabled)
+#   ./start.sh --switches watch                  the same 5 times a second, press them by hand; Ctrl+C - exit
 #   ./start.sh --box-state                       box gripper: upper limit switch, homed, height above the floor
 #   ./start.sh --sequence home                   home the box gripper height by the upper limit switch
 #   ./start.sh --sequence place-grail            run BOARD_GRAIL_GRIPPER_PLACE_GRAIL and exit (up to a minute)

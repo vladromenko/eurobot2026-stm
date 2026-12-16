@@ -83,6 +83,8 @@ static int rack_switch_stuck;
 #ifndef LIMIT_SWITCHES_ENABLED
 #define LIMIT_SWITCHES_ENABLED 1
 #endif
+#define BOX_GRIPPER_TOP_SWITCH_ENABLED LIMIT_SWITCHES_ENABLED
+#define BOX_GRIPPER_SLIDE_SWITCH_ENABLED LIMIT_SWITCHES_ENABLED
 #define BOX_GRIPPER_TOP_SWITCH_GPIO_PORT 0
 #define BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14 1
 #define BOX_GRIPPER_TOP_SWITCH_PRESSED 0
@@ -184,11 +186,14 @@ int main(void) {
     assert(find(text, 0) >= 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == PINION_START_ANGLE);
     assert(BoxGripperHomed() == 0 && BoxGripperSlideHomed() == 0 && !locked);
     assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    /* The inputs are still read, for ./start.sh --switches */
     switch_stuck = rack_switch_stuck = 1;
-    assert(BoxGripperTopSwitchPressed() == 0 && BoxGripperSlideSwitchPressed() == 0);
+    assert(BoxGripperTopSwitchPressed() == 1 && BoxGripperSlideSwitchPressed() == 1);
+    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    switch_stuck = rack_switch_stuck = 0;
     /* The Stepper 1 travel limit is commented out for now: 255 mm goes above the power-on top */
     assert(MoveVerticalLocked(&hw, 255) == 1 && position == H(255));
-    puts("PASS: LIMIT_SWITCHES_ENABLED 0: no homing, no switch reads, only the rotation at the start, limits kept");
+    puts("PASS: switches disabled: no homing (inputs still read), only the rotation at the start");
     return 0;
 #endif
 

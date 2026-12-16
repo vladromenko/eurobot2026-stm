@@ -43,6 +43,7 @@ BOARD_MAGAZINE_SET_ANGLE = 0x27
 BOARD_MAGAZINE_GET_ANGLE = 0x28
 BOARD_MAGAZINE_RELEASE = 0x29
 BOARD_BOX_GRIPPER_GET_STATE = 0x2B
+BOARD_GET_LIMIT_SWITCHES = 0x2C
 
 # The firmware answers the grail lift command after the move, it gives up after 10 s.
 GRAIL_LIFT_TIMEOUT = 12.0
@@ -196,6 +197,21 @@ class Robot:
             text += (f'; концевик рейки {"НАЖАТ" if data[4] else "отпущен"}, '
                      f'рейка {"откалибрована" if data[5] else "НЕ откалибрована"}')
         return text
+
+    def limit_switches(self):
+        """All four switch inputs as they are, enabled in the firmware or not; nothing moves."""
+        data = self.request(BOARD_GET_LIMIT_SWITCHES)
+        if len(data) != 9:
+            raise RuntimeError(f'длина ответа {len(data)} вместо 9')
+        names = ('высота коробок (GPIO28/PC14)', 'рейка (GPIO7/PD1)', 'stepper lift грааля (GPIO8/PD0)',
+                 'servo lift грааля (GPIO6/PC11)')
+        # Enabled mask: bit 0 box gripper top, bit 1 rack, bit 2 both grail lifts
+        enabled = (data[0] & 1, data[0] & 2, data[0] & 4, data[0] & 4)
+        lines = ['концевики (читаются всегда; «выкл» - прошивка к нему не едет):']
+        for name, on, pressed, homed in zip(names, enabled, data[1:5], data[5:9]):
+            lines.append(f'  {name:<33}{"вкл " if on else "выкл"}  {"НАЖАТ  " if pressed else "отпущен"}  '
+                         f'{"откалиброван" if homed else "не откалиброван"}')
+        return '\n'.join(lines)
 
     def gripper(self, state):
         self.request(BOARD_TOGGLE_GRIPPER, bytes([state]))
@@ -623,6 +639,9 @@ def main():
     parser.add_argument('--cursor', metavar='status|watch|0..300',
                         help='курсор гриппера коробок (Dynamixel ID 13): status - угол, watch - угол 5 раз в секунду '
                              'до Ctrl+C (повернуть рукой после --emergency-stop), число - встать на этот угол')
+    parser.add_argument('--switches', nargs='?', const='status', choices=('status', 'watch'),
+                        help='состояние всех концевиков (читаются, даже если отключены в прошивке); '
+                             'watch - 5 раз в секунду до Ctrl+C, нажимать рукой')
     parser.add_argument('--magazine', metavar='0..300|status|release',
                         help='одна команда магазину и выход: угол в градусах, status — прочитать угол, '
                              'release — снять момент')
@@ -690,6 +709,21 @@ def main():
                     robot.vacuum_mask(on_cmd, off_cmd, mask)
                     print(f'OK: {title}, маска {mask:#x}')
             return
+        if args.switches is not None:
+            robot = Robot(port, args.timeout)
+            if args.switches == 'status':
+                print('OK: ' + robot.limit_switches())
+                return
+            print('Концевики, Ctrl+C - выход')
+            while True:
+                try:
+                    text = robot.limit_switches()
+                except RuntimeError as error:
+                    text = str(error)
+                    port.reset_input_buffer()
+                # Redraw the same 5 lines in place
+                print(text + '\n', end='\x1b[5A' if text.count('\n') == 4 else '\n', flush=True)
+                time.sleep(0.2)
         if args.rotate is not None:
             print('OK: гриппер ' + Robot(port, args.timeout).cursor_move(BOARD_BOX_GRIPPER_ROTATE, args.rotate == '1'))
             return

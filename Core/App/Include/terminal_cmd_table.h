@@ -85,8 +85,10 @@
 #define BOARD_BOX_GRIPPER_HOME              0x2A    /* [42] Home the height by the upper limit switch, then the start height; answers after */
 #define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper switch, homed, height mm above the floor (int16), rack switch, rack homed */
 
+#define BOARD_GET_LIMIT_SWITCHES            0x2C    /* [44] Which switches are enabled, all limit switch inputs as they are, homed flags */
+
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_BOX_GRIPPER_GET_STATE + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_GET_LIMIT_SWITCHES + 1)
 
 #ifdef __cplusplus
 }

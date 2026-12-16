@@ -43,6 +43,7 @@
 #include "stepper.h"
 #include "impeller.h"
 #include "mpu6050.h"
+#include "robot_gpio_defines.h"
 #include "robot_behavior_routine.h"
 
 extern uint8_t gripper_state;
@@ -61,6 +62,7 @@ extern volatile uint8_t grail_lift_cmd;
 extern volatile uint8_t grail_lift_step;
 extern volatile uint8_t grail_lift_status;
 extern volatile uint8_t grail_lift_ready;
+extern volatile uint8_t grail_lift_homed;
 extern volatile uint8_t magazine_cmd;
 extern volatile uint8_t magazine_cmd_status;
 extern volatile uint16_t magazine_target;
@@ -807,6 +809,34 @@ static void BoxGripperGetState(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
+static void GetLimitSwitches(uint8_t* data, uint8_t data_length)
+{
+  /*
+   *  Response: [enabled mask: bit 0 box gripper top, 1 rack, 2 grail lifts; box gripper top, rack,
+   *  grail stepper lift top, grail servo lift top,
+   *  box height homed, rack homed, grail stepper lift homed, grail servo lift homed]. 1 - pressed / homed.
+   *  The inputs are read whatever the *_SWITCH_ENABLED flags are; nothing moves
+   */
+  struct terminal_response_s terminal_response;
+
+  (void)data;
+  (void)data_length;
+
+  terminal_response.cmd = BOARD_GET_LIMIT_SWITCHES;
+  terminal_response.data[0] = (BOX_GRIPPER_TOP_SWITCH_ENABLED ? 1 : 0) | (BOX_GRIPPER_SLIDE_SWITCH_ENABLED ? 2 : 0)
+                              | (GRAIL_SWITCHES_ENABLED ? 4 : 0);
+  terminal_response.data[1] = BoxGripperTopSwitchPressed();
+  terminal_response.data[2] = BoxGripperSlideSwitchPressed();
+  terminal_response.data[3] = GrailTopSwitchPressed();
+  terminal_response.data[4] = GrailServoLiftSwitchPressed();
+  terminal_response.data[5] = BoxGripperHomed();
+  terminal_response.data[6] = BoxGripperSlideHomed();
+  terminal_response.data[7] = grail_lift_homed;
+  terminal_response.data[8] = GrailServoLiftHomed();
+  terminal_response.data_length = 9;
+  Terminal.SendResponse(&terminal_response);
+}
+
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_PING] = Ping,
                                                                                               [BOARD_EMERGENCY_STOP] = EmergencyStop,
                                                                                               [BOARD_AX_GET_ANGLE] = AX_GetAngle,
@@ -850,7 +880,8 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_MAGAZINE_GET_ANGLE] = MagazineGetAngle,
                                                                                               [BOARD_MAGAZINE_RELEASE] = MagazineRelease,
                                                                                               [BOARD_BOX_GRIPPER_HOME] = BoxGripperHome,
-                                                                                              [BOARD_BOX_GRIPPER_GET_STATE] = BoxGripperGetState
+                                                                                              [BOARD_BOX_GRIPPER_GET_STATE] = BoxGripperGetState,
+                                                                                              [BOARD_GET_LIMIT_SWITCHES] = GetLimitSwitches
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

@@ -31,6 +31,10 @@ static TaskHandle_t xTaskCreateStatic(void (*f)(void*), const char* n, uint32_t 
 #ifndef LIMIT_SWITCHES_ENABLED
 #define LIMIT_SWITCHES_ENABLED 1
 #endif
+#define GRAIL_SWITCHES_ENABLED LIMIT_SWITCHES_ENABLED
+uint8_t GrailTopSwitchPressed(void);
+uint8_t GrailServoLiftSwitchPressed(void);
+uint8_t GrailServoLiftHomed(void);
 #define GPIOC 3
 #define GPIOD 4
 #define GPIO8_PD0 1
@@ -124,7 +128,7 @@ int main(void) {
     grail_lift_homed = 1;
     assert(PlaceGrail() == 1 && pos == 0 && servo[RC_SERVO_7] == SERVO_LIFT_TOP_ANGLE);
     assert(MoveLift(GRAIL_LIFT_UP, 10) == 1 && pos == 0);   /* never above the power-on top */
-    puts("PASS: LIMIT_SWITCHES_ENABLED 0: no homing, PLACE_GRAIL from the power-on tops, limits kept");
+    puts("PASS: grail switches disabled: no homing, PLACE_GRAIL from the power-on tops, limits kept");
     return 0;
 #endif
     /* Homing: up until the switch, position 0 there, the driver is off afterwards */

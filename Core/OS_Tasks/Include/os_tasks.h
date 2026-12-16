@@ -104,6 +104,10 @@ uint8_t BoxGripperTopSwitchPressed(void);
 uint8_t BoxGripperHomed(void);
 uint8_t BoxGripperSlideSwitchPressed(void);
 uint8_t BoxGripperSlideHomed(void);
+/* Grail lift switches as they are and the servo lift homing (grail_gripper_task.c) */
+uint8_t GrailTopSwitchPressed(void);
+uint8_t GrailServoLiftSwitchPressed(void);
+uint8_t GrailServoLiftHomed(void);
 int16_t BoxGripperHeightMm(void);
 /* Drive along the robot x axis by the odometry, speed > 0 forward; 1 - the distance is reached (box_gripper_task.c) */
 uint8_t DriveAlongX(float distance_m, float speed_ms, uint32_t timeout_ms);

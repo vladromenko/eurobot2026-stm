@@ -17,8 +17,8 @@
 #include "robot_gpio_defines.h"
 #include "stm32f4xx_ll_gpio.h"
 
-#if !defined(LIMIT_SWITCHES_ENABLED)
-#error "LIMIT_SWITCHES_ENABLED is not defined (robot_gpio_defines.h)"
+#if !defined(GRAIL_SWITCHES_ENABLED)
+#error "GRAIL_SWITCHES_ENABLED is not defined (robot_gpio_defines.h)"
 #endif
 
 /* Set by the terminal commands, cleared by the task */
@@ -57,7 +57,7 @@ static uint8_t servo_lift_homed;         // 1 - servo_lift_top_angle is where th
 #define SERVO_LIFT_MAX_ANGLE        180     // gives up here without the switch
 #define SERVO_LIFT_STEP_DEG         1       // the slow move up: 1 deg every SERVO_LIFT_STEP_MS
 #define SERVO_LIFT_STEP_MS          20      // 180 deg take 3.6 s
-#define SERVO_LIFT_TOP_ANGLE        180     // the top without the switch (LIMIT_SWITCHES_ENABLED 0)
+#define SERVO_LIFT_TOP_ANGLE        180     // the top without the switch (GRAIL_SWITCHES_ENABLED 0)
 
 /* Stepper 2 runs at 1/16 microstep and 1100 mA both ways (StepperMotor_2_Init): in full step its motor
    stalls and whines after the first turn. 25 full steps per mm, NOT CALIBRATED for the grail lift */
@@ -120,9 +120,7 @@ static void MoveServo(enum rc_servo_e channel, uint8_t angle, uint8_t *present)
 
 static uint8_t ServoLiftSwitchPressed(void)
 {
-    return LIMIT_SWITCHES_ENABLED &&
-           (LL_GPIO_IsInputPinSet(GRAIL_SERVO_LIFT_SWITCH_GPIO_PORT, GRAIL_SERVO_LIFT_SWITCH_GPIO6_PC11) ? 1 : 0)
-           == GRAIL_SERVO_LIFT_SWITCH_PRESSED;
+    return GRAIL_SWITCHES_ENABLED && GrailServoLiftSwitchPressed();
 }
 
 /* Servo lift travel limit: SERVO_LIFT_BOTTOM_ANGLE .. the angle of its switch (before homing - SERVO_LIFT_MAX_ANGLE) */
@@ -144,7 +142,7 @@ static void SetServoLift(int32_t angle)
 static uint8_t HomeServoLift(void)
 {
     servo_lift_homed = 0;
-    if (!LIMIT_SWITCHES_ENABLED)
+    if (!GRAIL_SWITCHES_ENABLED)
         return 0;   // no switch: never drive towards one
     SetServoLift(SERVO_LIFT_BOTTOM_ANGLE);
     vTaskDelay(pdMS_TO_TICKS(GRAIL_SERVO_MOVE_MS));
@@ -161,11 +159,28 @@ static uint8_t HomeServoLift(void)
     return 1;
 }
 
+/* The inputs as they are, whatever GRAIL_SWITCHES_ENABLED is: for BOARD_GET_LIMIT_SWITCHES */
+uint8_t GrailTopSwitchPressed(void)
+{
+    return (LL_GPIO_IsInputPinSet(GRAIL_TOP_SWITCH_GPIO_PORT, GRAIL_TOP_SWITCH_GPIO8_PD0) ? 1 : 0)
+           == GRAIL_TOP_SWITCH_PRESSED;
+}
+
+uint8_t GrailServoLiftSwitchPressed(void)
+{
+    return (LL_GPIO_IsInputPinSet(GRAIL_SERVO_LIFT_SWITCH_GPIO_PORT, GRAIL_SERVO_LIFT_SWITCH_GPIO6_PC11) ? 1 : 0)
+           == GRAIL_SERVO_LIFT_SWITCH_PRESSED;
+}
+
+uint8_t GrailServoLiftHomed(void)
+{
+    return servo_lift_homed;
+}
+
+/* The moves use the switches only when they are connected */
 static uint8_t TopSwitchPressed(void)
 {
-    return LIMIT_SWITCHES_ENABLED &&
-           (LL_GPIO_IsInputPinSet(GRAIL_TOP_SWITCH_GPIO_PORT, GRAIL_TOP_SWITCH_GPIO8_PD0) ? 1 : 0)
-           == GRAIL_TOP_SWITCH_PRESSED;
+    return GRAIL_SWITCHES_ENABLED && GrailTopSwitchPressed();
 }
 
 /* Stepper 2 to an absolute position, the driver is disabled after the move, as on the gripper vertical.
@@ -247,7 +262,7 @@ static uint8_t MoveLift(uint8_t direction, uint8_t step_mm)
 static uint8_t HomeLift(void)
 {
     grail_lift_homed = 0;
-    if (!LIMIT_SWITCHES_ENABLED)
+    if (!GRAIL_SWITCHES_ENABLED)
         return 0;   // no switch: never drive towards one
     if (TopSwitchPressed()) {
         MoveLiftToRaw(Stepper.GetPresentPosisition(STEPPER_MOTOR_2) - GRAIL_HOMING_CLEAR_MM * GRAIL_MM_TO_STEPS,
@@ -267,7 +282,7 @@ static uint8_t HomeLift(void)
    The stepper zero is set again at its switch. Returns 1 if both switches closed */
 static uint8_t RaiseLiftsToSwitches(void)
 {
-    if (!LIMIT_SWITCHES_ENABLED) {
+    if (!GRAIL_SWITCHES_ENABLED) {
         // No switches: the tops are the power-on position of the stepper and SERVO_LIFT_TOP_ANGLE
         SetServoLift(servo_lift_top_angle);
         return MoveLiftTo(0, PLACE_RAISE_TIMEOUT_MS) != 0;
@@ -344,7 +359,7 @@ static void Task(void *arg)
 
     // The table out of the way first, then both lifts up to their switches
     MoveServo(GRAIL_TABLE_SERVO_CH, GRAIL_TABLE_AWAY_ANGLE, &table_angle);
-    if (LIMIT_SWITCHES_ENABLED) {
+    if (GRAIL_SWITCHES_ENABLED) {
         HomeServoLift();
 
         // The box gripper homes Stepper 1 at startup too: the two never move at the same time

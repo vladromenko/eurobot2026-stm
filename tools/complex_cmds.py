@@ -97,6 +97,7 @@ COMMANDS = {
                   '0x0D MASK  насосы выкл, клапаны открыть на 300 мс'),
     'rotate': (position, lambda r, p: r.cursor_move(BOARD_BOX_GRIPPER_ROTATE, p == 1),
                '0x0E POS   поворот гриппера: 0 вертикально, 1 горизонтально; печатает угол после'),
+    'switches': (None, lambda r: '\n' + r.limit_switches(), '0x2C все концевики (читаются, даже если отключены)'),
     'cursor': (None, lambda r: f'{r.cursor_angle()}°', '0x02 угол курсора гриппера коробок (Dynamixel ID 13)'),
     'build-door': (None, lambda r: sequence(r, 'build-door'), '0x0F построить дверь (до ~60 с)'),
     'up': (None, lambda r: status(r, BOARD_BOX_GRIPPER_UP, timeout=6.0), '0x10 гриппер коробок вверх'),
@@ -135,6 +136,7 @@ KEYS = {
     'i': ('imu', None),
     'c': ('coord', None),
     'a': ('cursor', None),
+    'l': ('switches', None),
     'n': ('ping', None),
 }
 
