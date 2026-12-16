@@ -43,7 +43,7 @@
 #define BOARD_BOX_GRIPPER_GET_WALL          0x0A    /* [10] Pumps on, 5 cm forward, 1 s hold, gripper up; answers after the sequence */
 #define BOARD_BOX_GRIPPER_PUT_WALL          0x0B    /* [11] Gripper down, pumps off, valves released, back off, up; answers after the sequence */
 #define BOARD_BOX_GRIPPER_TURN_ON_PUMPS     0x0C    /* [12] pump mask 0..7 (bit i = pump i, left to right): valves closed, then pumps on */
-#define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..7: pumps off, then valves open for 300 ms to release the vacuum */
+#define BOARD_BOX_GRIPPER_TURN_OFF_PUMPS    0x0D    /* [13] pump mask 0..7: pumps off, then valves open and stay open */
 #define BOARD_BOX_GRIPPER_ROTATE            0x0E    /* [14] pos: 0 vertical, 1 horizontal (cursor dynamixel); answers after the move: status, bus error, angle */
 #define BOARD_BOX_GRIPPER_BUILD_DOOR        0x0F    /* [15] Two vertical towers and a box across them; answers after the sequence */
 #define BOARD_BOX_GRIPPER_UP                0x10    /* [16] Stepper 1 up until the boxes can rotate clear of the ground; answers after the move */

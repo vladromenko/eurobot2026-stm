@@ -467,13 +467,12 @@ static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal)
     return SetDynamixelAngle(hw, GRIPPER_CURSOR, CURSOR_SPEED, horizontal ? CURSOR_HOR_ANGLE : CURSOR_VERT_ANGLE);
 }
 
-/* Let one box go: its pump off, its valve open for BOX_VALVE_RELEASE_MS, then closed */
+/* Let one box go: its pump off, its valve opened and left open, BOX_VALVE_RELEASE_MS for the vacuum to go */
 static void ReleaseBox(const struct hw_instance_s* hw, enum box_e box)
 {
     hw->spi_gpo->ResetOutputPin(box_pumps[box]);
     BOX_VALVES_OPEN(hw->spi_gpo, box_valves[box]);
     vTaskDelay(pdMS_TO_TICKS(BOX_VALVE_RELEASE_MS));
-    BOX_VALVES_CLOSE(hw->spi_gpo, box_valves[box]);
 }
 
 /* Drive straight along the robot x axis by the odometry: speed > 0 forward, < 0 backward.
@@ -551,29 +550,25 @@ static uint8_t BuildDoor(const struct hw_instance_s* hw)
     return MoveVerticalLocked(hw, DOOR_END_HEIGHT_MM);                      //     and down
 }
 
-/* BOARD_BOX_GRIPPER_PUT_WALL. Stops at the first failed step; once opened, the valves are closed at the end */
+/* BOARD_BOX_GRIPPER_PUT_WALL. Stops at the first failed step; once opened, the valves stay open */
 static uint8_t PutWall(const struct hw_instance_s* hw)
 {
-    uint8_t moved;
-
     if (!MoveVerticalLocked(hw, WALL_PUT_HEIGHT_MM))    // 1. gripper down to the boxes
         return 0;
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);         // 2. all pumps off
     BOX_VALVES_OPEN(hw->spi_gpo, BOX_ALL_VALVES);       // 3. all valves open: the vacuum is released
     vTaskDelay(pdMS_TO_TICKS(WALL_HOLD_MS));            // 4. let the wall go
-    moved = DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS,
-                        WALL_APPROACH_TIMEOUT_MS);      // 5. slowly 5 cm backward
-    BOX_VALVES_CLOSE(hw->spi_gpo, BOX_ALL_VALVES);      // 6. valves closed again
-    return moved;
+    return DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS,
+                       WALL_APPROACH_TIMEOUT_MS);       // 5. slowly 5 cm backward, the valves stay open
 }
 
-/* Before the match: valves closed, pumps off, the rack homed by its switch and in the middle,
+/* Before the match: valves open, pumps off, the rack homed by its switch and in the middle,
    height homed by the upper limit switch, box gripper horizontal and at the start height.
    The rack goes first: it does not wait for Stepper 1. The Maxons are enabled by GameTask */
 static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
-    BOX_VALVES_CLOSE(hw->spi_gpo, BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
+    BOX_VALVES_OPEN(hw->spi_gpo, BOX_ALL_VALVES);
     if (BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
         HomeRack(hw);
     if (BOX_GRIPPER_TOP_SWITCH_ENABLED && BOX_GRIPPER_STEPPER_ENABLED)

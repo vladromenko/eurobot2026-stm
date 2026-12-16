@@ -87,7 +87,7 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define BOX_GRIPPER_DOWN_MM         210     // the boxes touch the floor
 /* Three pumps, 0 to 2 from left to right: pump / valve pairs PO1/PO2, PO3/PO4, PO5/PO6 */
 #define BOX_GRIPPER_PUMPS           3
-/* A pump that is turned off opens its valve for this time to release the vacuum */
+/* A pump that is turned off opens its valve, which then stays open; the vacuum is released in this time */
 #define BOX_VALVE_RELEASE_MS        300
 /* The valves are normally open: a valve is closed while its power output is on (0 - the other way round).
    Every open / close of a box gripper valve goes through these two */

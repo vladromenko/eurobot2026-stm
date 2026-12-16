@@ -316,7 +316,7 @@ static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data
   /*
    *  data[0] - pump mask 0..7, bit i = pump i (0 - left, 2 - right) and its valve.
    *  On: the valves are closed, then the pumps are turned on.
-   *  Off: the pumps are turned off, then the valves are opened for BOX_VALVE_RELEASE_MS and closed again.
+   *  Off: the pumps are turned off, the valves are opened and stay open (answer after BOX_VALVE_RELEASE_MS).
    *  Only the selected pairs change. Response: [status] - 1 accepted, 0 bad request (nothing changed).
    *  The valves are opened and closed by BOX_VALVES_OPEN / CLOSE (os_tasks.h): they are normally open.
    */
@@ -341,7 +341,6 @@ static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data
       spi_gpo->ResetOutputPin(pumps);
       BOX_VALVES_OPEN(spi_gpo, valves);
       vTaskDelay(pdMS_TO_TICKS(BOX_VALVE_RELEASE_MS));
-      BOX_VALVES_CLOSE(spi_gpo, valves);
     }
   }
 
