@@ -24,7 +24,7 @@
 #   ./start.sh --impeller off
 #   ./start.sh --impeller status                 state and duty read from the board
 #   ./start.sh --impeller-duty 60                set the duty only, the impeller is not turned on or off
-#   ./start.sh --pump-mask 7 --valve-mask 0      leave exactly these pumps / valves on and exit
+#   ./start.sh --pump-mask 7 --valve-mask 0      leave exactly these pumps / valve outputs on and exit (valve output on = closed)
 #   ./start.sh --magazine 150                    one magazine command and exit: turn to 150 deg (0..300), answers after the move
 #   ./start.sh --magazine status                 magazine angle read from the Dynamixel
 #   ./start.sh --magazine release                magazine torque off

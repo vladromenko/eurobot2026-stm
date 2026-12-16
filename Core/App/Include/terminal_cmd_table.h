@@ -77,8 +77,8 @@
 #define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm above the floor (uint16) */
 #define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical; answers status, bus error, angle */
 #define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Slide the gripper along the rack (pinion dynamixel), int32 mm */
-#define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
-#define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Turn off valves; no data - all four */
+#define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Valve outputs on (normally open valves: closed), bits 0-3 = outputs 2/4/6/8; no data - 1-3 */
+#define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Valve outputs off (valves open); no data - all four */
 #define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [39] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
 #define BOARD_MAGAZINE_GET_ANGLE            0x28    /* [40] Read the magazine: status (0 ok), angle deg (uint16) */
 #define BOARD_MAGAZINE_RELEASE              0x29    /* [41] Magazine torque off */

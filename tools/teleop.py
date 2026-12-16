@@ -78,7 +78,7 @@ HELP = [
     'Q/E        поворот влево / вправо  Пробел    стоп',
     'M          моторы вкл/выкл (арм)   +/-       линейная скорость, [ ]  угловая',
     'P / O      насосы вкл / выкл       G / F     захват: цикл / закрыть (0)',
-    'N / Z      клапаны 1–3 вкл / выкл',
+    'N / Z      клапаны 1–3: выход вкл (закрыты) / выкл (открыты)',
     'I          пинг                    B         батарея',
     'V          скорость с энкодеров    C / R     координаты / сброс в 0',
     'U / J      гриппер вверх / вниз    H         курсор горизонт. / вертик.',
@@ -476,9 +476,9 @@ class Teleop:
             if self.call('насосы выкл', lambda: self.robot.pump(False)):
                 self.pump = False
         elif char == 'n':
-            self.call('клапаны вкл', lambda: self.robot.valves(True))
+            self.call('клапаны вкл (закрыты)', lambda: self.robot.valves(True))
         elif char == 'z':
-            self.call('клапаны выкл', lambda: self.robot.valves(False))
+            self.call('клапаны выкл (открыты)', lambda: self.robot.valves(False))
         elif char == 'g':
             self.call('захват цикл', lambda: self.robot.gripper(1))
         elif char == 'f':
@@ -610,7 +610,7 @@ def impeller_once(robot, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pump-mask', type=lambda value: int(value, 0), help='маска насосов 0..15: биты 0..3 = PO1/3/5/7')
-    parser.add_argument('--valve-mask', type=lambda value: int(value, 0), help='маска клапанов 0..15: биты 0..3 = PO2/4/6/8')
+    parser.add_argument('--valve-mask', type=lambda value: int(value, 0), help='маска клапанов 0..15: биты 0..3 = PO2/4/6/8; включённый выход закрывает клапан (нормально открытые)')
     parser.add_argument('--emergency-stop', action='store_true', help='экстренная остановка всех механизмов и выход')
     parser.add_argument('--sequence', choices=sorted(SEQUENCES), help='выполнить сценарий и выйти, например get-wall')
     parser.add_argument('--box-state', action='store_true', help='прочитать верхний концевик и высоту гриппера коробок и выйти')
