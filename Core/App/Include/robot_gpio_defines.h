@@ -29,7 +29,7 @@
 /* Which limit switches below are connected: 0 - not yet. Then nothing drives towards that switch and
    the mechanism is assumed at its top at power-on (the rack - in its middle, PINION_START_ANGLE).
    The inputs are read in any case for BOARD_GET_LIMIT_SWITCHES (./start.sh --switches) */
-#define	BOX_GRIPPER_TOP_SWITCH_ENABLED		1		// box gripper height: homed up to it at startup
+#define	BOX_GRIPPER_TOP_SWITCH_ENABLED		0		// box gripper height. TODO: 1 once the switch reads pressed
 #define	BOX_GRIPPER_SLIDE_SWITCH_ENABLED	0		// TODO: 1 once the rack switch is connected
 #define	GRAIL_SWITCHES_ENABLED				0		// TODO: 1 once both grail lift switches are connected
 

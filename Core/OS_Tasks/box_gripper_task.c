@@ -57,14 +57,14 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define VERTICAL_EDGE_DIV           64
 #define VERTICAL_WORKING_DIV        10
 #define VERTICAL_RAMP_MS            200
-#define VERTICAL_TIMEOUT_MS         4000    // the terminal handler waits a bit longer
+#define VERTICAL_TIMEOUT_MS         6000    // the whole 240 mm rail takes ~3.5 s; the terminal handler waits longer
 /* 0 - Stepper 1 does not move at all: every height move and the homing answer 0 at once,
-   the start only rotates the gripper. TODO: 1 to bring the moves back */
+   the start only rotates the gripper */
 #ifndef BOX_GRIPPER_STEPPER_ENABLED
-#define BOX_GRIPPER_STEPPER_ENABLED 0
+#define BOX_GRIPPER_STEPPER_ENABLED 1
 #endif
-/* Travel limit: Stepper 1 never goes above the upper switch (position 0) or more than this below it.
-   Before homing the power-on position is taken for the switch. TODO: not measured */
+/* Travel limit: Stepper 1 never goes above the upper switch (position 0) or more than the rail below it.
+   Without the switch the power-on position is the top */
 #define VERTICAL_TRAVEL_MM          (BOX_GRIPPER_TOP_MM - BOX_GRIPPER_DOWN_MM)
 
 #define CURSOR_SPEED                600
@@ -207,8 +207,8 @@ static uint8_t SetDynamixelAngle(const struct hw_instance_s* hw, enum bus_device
 }
 
 /* Lowering uses a lower current, the driver is disabled after the move */
-/* Every move of Stepper 1 except the homing search goes through here.
-   TODO: the travel limit [-VERTICAL_TRAVEL_MM, 0] from the upper switch is off for now */
+/* Every move of Stepper 1 except the homing search goes through here: the target is kept within
+   [-VERTICAL_TRAVEL_MM, 0] from the top (the upper switch or the power-on position) */
 static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_position)
 {
     int32_t current_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
@@ -217,10 +217,10 @@ static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_pos
 
     if (!BOX_GRIPPER_STEPPER_ENABLED)
         return 0;
-    // if (target_position > 0)
-    //     target_position = 0;
-    // if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
-    //     target_position = -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS;
+    if (target_position > 0)
+        target_position = 0;
+    if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
+        target_position = -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS;
     if (target_position == current_position) {
         return 1;
     }

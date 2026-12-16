@@ -76,10 +76,10 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_HOME            8
 
 /* Box gripper, shared by the terminal commands and the box_gripper_task.c sequences */
-/* Stepper 1 heights, mm above the floor. The upper limit switch is at BOX_GRIPPER_TOP_MM: homing ties
-   the stepper position to it; before homing the gripper is assumed to start at the switch.
-   TODO: NOT CALIBRATED */
-#define BOX_GRIPPER_TOP_MM          150     // the upper limit switch
+/* Stepper 1 heights, mm above the floor. The rail is 240 mm, at its bottom the boxes are assumed to touch
+   the floor. The top (BOX_GRIPPER_TOP_MM) is the upper switch, or without it the power-on position.
+   TODO: UP_MM not calibrated */
+#define BOX_GRIPPER_TOP_MM          240     // the top of the rail: the upper switch / the power-on position
 #define BOX_GRIPPER_START_MM        BOX_GRIPPER_UP_MM   // the height after homing, before the match
 #define BOX_GRIPPER_UP_MM           40      // the boxes can rotate without touching the ground
 #define BOX_GRIPPER_DOWN_MM         0       // the boxes touch the ground

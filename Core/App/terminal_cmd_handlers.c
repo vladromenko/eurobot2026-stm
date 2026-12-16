@@ -405,7 +405,7 @@ static void BoxGripperUp(uint8_t* data, uint8_t data_length)
   (void)data_length;
   if(gripper_cmd == GRIPPER_CMD_NONE)
     gripper_height = BOX_GRIPPER_UP_MM;
-  RunGripperCmd(BOARD_BOX_GRIPPER_UP, GRIPPER_CMD_VERTICAL, 5000);
+  RunGripperCmd(BOARD_BOX_GRIPPER_UP, GRIPPER_CMD_VERTICAL, 7000);
 }
 
 static void BoxGripperDown(uint8_t* data, uint8_t data_length)
@@ -414,7 +414,7 @@ static void BoxGripperDown(uint8_t* data, uint8_t data_length)
   (void)data_length;
   if(gripper_cmd == GRIPPER_CMD_NONE)
     gripper_height = BOX_GRIPPER_DOWN_MM;
-  RunGripperCmd(BOARD_BOX_GRIPPER_DOWN, GRIPPER_CMD_VERTICAL, 5000);
+  RunGripperCmd(BOARD_BOX_GRIPPER_DOWN, GRIPPER_CMD_VERTICAL, 7000);
 }
 
 /*  Gun and grail sequences  -----------------------------------------------*/
@@ -699,7 +699,7 @@ static void GripperVertical(uint8_t* data, uint8_t data_length)
   /*  data[0] - height, mm from the power-on position (Stepper 1)  */
   if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
     gripper_height = data[0];
-  RunGripperCmd(BOARD_GRIPPER_VERTICAL, (data_length >= 1) ? GRIPPER_CMD_VERTICAL : GRIPPER_CMD_NONE, 5000);
+  RunGripperCmd(BOARD_GRIPPER_VERTICAL, (data_length >= 1) ? GRIPPER_CMD_VERTICAL : GRIPPER_CMD_NONE, 7000);
 }
 
 static void ToggleCursor(uint8_t* data, uint8_t data_length)

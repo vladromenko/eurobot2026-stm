@@ -192,8 +192,8 @@ int main(void) {
     assert(BoxGripperTopSwitchPressed() == 1 && BoxGripperSlideSwitchPressed() == 1);
     assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
     switch_stuck = rack_switch_stuck = 0;
-    /* The Stepper 1 travel limit is commented out for now: 255 mm goes above the power-on top */
-    assert(MoveVerticalLocked(&hw, 255) == 1 && position == H(255));
+    /* The travel limit holds without the switches too: the power-on position is the top */
+    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
     puts("PASS: switches disabled: no homing (inputs still read), only the rotation at the start");
     return 0;
 #endif
@@ -431,9 +431,10 @@ int main(void) {
     snprintf(text, sizeof(text), "pinion %d", (int)pinion_middle_angle);
     assert(find(text, 0) >= 0 && find(text, 0) < find("zero 0", 0));
 
-    /* Travel limits: Stepper 1 has none for now (commented out), the rack within 0..300 deg */
+    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the top, the rack within 0..300 deg */
     reset_sim();
-    assert(MoveVerticalLocked(&hw, 255) == 1 && position == H(255));
+    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
+    assert(MoveVerticalTo(&hw, -1000000) == 1 && position == -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS);
     /* The rack keeps only the pinion range 0..300 deg for now (the half-length limit is commented out) */
     assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(400);
     assert(pinion_now == PINION_MAX_ANGLE);
