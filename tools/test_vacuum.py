@@ -15,6 +15,7 @@ section = source[start:source.index('static void BoxGripperGetWall')]
 section += '\n'.join(re.findall(r'static void (?:BoxGripperTurnO(?:n|ff)Pumps|PowerVacuum|PumpO(?:n|ff)|ValvesO(?:n|ff))\(.*?\n\}\n', source, re.S))
 os_tasks = (ROOT / 'Core/OS_Tasks/Include/os_tasks.h').read_text()
 box_defines = '\n'.join(re.findall(r'#define BOX_\w+\s+\w+', os_tasks))
+box_defines += '\n' + '\n'.join(re.findall(r'#define BOX_VALVES_(?:OPEN|CLOSE)\(.*?while \(0\)', os_tasks, re.S))
 stubs = r'''
 #include <stdint.h>
 #include <assert.h>
@@ -47,21 +48,25 @@ int main(void) {
         for (int i = 0; i < 3; ++i) if (mask & (1u << i)) { pumps |= pump[i]; valves |= valve[i]; }
         uint8_t data[] = {mask};
 
+        /* Valve polarity from os_tasks.h: the output op that closes / opens a valve, the output bits when closed */
+        const char close_op = BOX_VALVES_NORMALLY_OPEN ? 's' : 'r', open_op = BOX_VALVES_NORMALLY_OPEN ? 'r' : 's';
+        const uint32_t closed = BOX_VALVES_NORMALLY_OPEN ? valves : 0, opened = valves & ~closed;
+
         /* On: valves closed first, then pumps on; every other output (L6474 resets, PO7/PO8) untouched */
-        outputs = 0xFFFFFF & ~pumps; ops = 0;
+        outputs = (0xFFFFFF & ~pumps & ~valves) | opened; ops = 0;
         BoxGripperTurnOnPumps(data, 1);
-        assert(outputs == ((0xFFFFFF & ~valves) | pumps));
-        if (mask) assert(ops == 2 && op_kind[0] == 'r' && op_pins[0] == valves && op_kind[1] == 's' && op_pins[1] == pumps);
+        assert(outputs == ((0xFFFFFF & ~valves) | closed | pumps));
+        if (mask) assert(ops == 2 && op_kind[0] == close_op && op_pins[0] == valves && op_kind[1] == 's' && op_pins[1] == pumps);
         assert(reply.cmd == BOARD_BOX_GRIPPER_TURN_ON_PUMPS && reply.data_length == 1 && reply.data[0] == 1);
 
         /* Off: pumps off first, then valves open for BOX_VALVE_RELEASE_MS, then closed again */
-        outputs = 0xFFFFFF & ~valves; ops = 0; delayed_ms = 0; outputs_while_waiting = 0;
+        outputs = (0xFFFFFF & ~valves) | closed; ops = 0; delayed_ms = 0; outputs_while_waiting = 0;
         BoxGripperTurnOffPumps(data, 1);
-        assert(outputs == (0xFFFFFF & ~pumps & ~valves));
+        assert(outputs == ((0xFFFFFF & ~pumps & ~valves) | closed));
         if (mask) {
-            assert(ops == 3 && op_kind[0] == 'r' && op_pins[0] == pumps && op_kind[1] == 's' && op_pins[1] == valves
-                   && op_kind[2] == 'r' && op_pins[2] == valves);
-            assert(delayed_ms == BOX_VALVE_RELEASE_MS && (outputs_while_waiting & valves) == valves
+            assert(ops == 3 && op_kind[0] == 'r' && op_pins[0] == pumps && op_kind[1] == open_op && op_pins[1] == valves
+                   && op_kind[2] == close_op && op_pins[2] == valves);
+            assert(delayed_ms == BOX_VALVE_RELEASE_MS && (outputs_while_waiting & valves) == opened
                    && (outputs_while_waiting & pumps) == 0);
         }
         assert(reply.cmd == BOARD_BOX_GRIPPER_TURN_OFF_PUMPS && reply.data[0] == 1);
@@ -101,7 +106,7 @@ int main(void) {
         uint8_t bad_debug[] = {16};   /* the debug commands have four outputs: 0..15 */
         on[group](bad_debug, 1); assert(reply.data[0] == 0 && writes == before);
     }
-    puts("PASS: box gripper 3 pumps (valves closed before on, opened for 300 ms after off), debug pump/valve ON/OFF, malformed requests");
+    puts("PASS: box gripper 3 pumps (normally open valves: closed before on, opened for 300 ms after off), debug pump/valve ON/OFF, malformed requests");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-vacuum-') as tmp:

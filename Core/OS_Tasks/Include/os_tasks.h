@@ -86,6 +86,13 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define BOX_GRIPPER_PUMPS           3
 /* A pump that is turned off opens its valve for this time to release the vacuum */
 #define BOX_VALVE_RELEASE_MS        300
+/* The valves are normally open: a valve is closed while its power output is on (0 - the other way round).
+   Every open / close of a box gripper valve goes through these two */
+#define BOX_VALVES_NORMALLY_OPEN    1
+#define BOX_VALVES_OPEN(spi_gpo, pins)  do { if (BOX_VALVES_NORMALLY_OPEN) (spi_gpo)->ResetOutputPin(pins); \
+                                             else (spi_gpo)->SetOutputPin(pins); } while (0)
+#define BOX_VALVES_CLOSE(spi_gpo, pins) do { if (BOX_VALVES_NORMALLY_OPEN) (spi_gpo)->SetOutputPin(pins); \
+                                             else (spi_gpo)->ResetOutputPin(pins); } while (0)
 
 /* wall_gripper_cmd values (wall_gripper_task.c) */
 #define WALL_GRIPPER_CMD_NONE       0

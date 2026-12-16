@@ -415,9 +415,9 @@ static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal)
 static void ReleaseBox(const struct hw_instance_s* hw, enum box_e box)
 {
     hw->spi_gpo->ResetOutputPin(box_pumps[box]);
-    hw->spi_gpo->SetOutputPin(box_valves[box]);
+    BOX_VALVES_OPEN(hw->spi_gpo, box_valves[box]);
     vTaskDelay(pdMS_TO_TICKS(BOX_VALVE_RELEASE_MS));
-    hw->spi_gpo->ResetOutputPin(box_valves[box]);
+    BOX_VALVES_CLOSE(hw->spi_gpo, box_valves[box]);
 }
 
 /* Drive straight along the robot x axis by the odometry: speed > 0 forward, < 0 backward.
@@ -451,7 +451,7 @@ static uint8_t GetWall(const struct hw_instance_s* hw)
 {
     if (!MoveVerticalLocked(hw, WALL_PICK_HEIGHT_MM))   // 1. gripper to the boxes
         return 0;
-    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);        // 2. all valves closed
+    BOX_VALVES_CLOSE(hw->spi_gpo, BOX_ALL_VALVES);      // 2. all valves closed
     hw->spi_gpo->SetOutputPin(BOX_ALL_PUMPS);           // 3. all pumps on
     if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                       // 4. slowly 5 cm forward
@@ -500,11 +500,11 @@ static uint8_t PutWall(const struct hw_instance_s* hw)
     if (!MoveVerticalLocked(hw, WALL_PUT_HEIGHT_MM))    // 1. gripper down to the boxes
         return 0;
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);         // 2. all pumps off
-    hw->spi_gpo->SetOutputPin(BOX_ALL_VALVES);          // 3. all valves open: the vacuum is released
+    BOX_VALVES_OPEN(hw->spi_gpo, BOX_ALL_VALVES);       // 3. all valves open: the vacuum is released
     vTaskDelay(pdMS_TO_TICKS(WALL_HOLD_MS));            // 4. let the wall go
     moved = DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS,
                         WALL_APPROACH_TIMEOUT_MS);      // 5. slowly 5 cm backward
-    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);        // 6. valves closed again
+    BOX_VALVES_CLOSE(hw->spi_gpo, BOX_ALL_VALVES);      // 6. valves closed again
     return moved;
 }
 
@@ -513,7 +513,7 @@ static uint8_t PutWall(const struct hw_instance_s* hw)
    The rack goes first: it does not wait for Stepper 1. The Maxons are enabled by GameTask */
 static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
-    hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
+    BOX_VALVES_CLOSE(hw->spi_gpo, BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
     if (BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
         HomeRack(hw);

@@ -49,7 +49,9 @@ BOARD_GET_LIMIT_SWITCHES = 0x2C
 GRAIL_LIFT_TIMEOUT = 12.0
 # The firmware answers after the move: vertical gives up after 4 s, cursor and rack after 1.5 s.
 GRIPPER_TIMEOUT = 8.0
-GRIPPER_MAX_MM = 255
+# Box gripper height above the floor: BOX_GRIPPER_DOWN_MM .. BOX_GRIPPER_TOP_MM in os_tasks.h
+GRIPPER_MIN_MM = 210
+GRIPPER_MAX_MM = 330
 # The firmware answers the magazine move after it, it gives up after 4 s.
 MAGAZINE_TIMEOUT = 5.0
 MAGAZINE_MAX_ANGLE = 300
@@ -407,7 +409,7 @@ class Teleop:
             data = self.robot.request(BOARD_BOX_GRIPPER_GET_STATE)
             if len(data) != 4:
                 raise RuntimeError(f'длина ответа {len(data)} вместо 4')
-            self.gripper_height = min(max(struct.unpack('<h', data[2:4])[0], 0), GRIPPER_MAX_MM)
+            self.gripper_height = min(max(struct.unpack('<h', data[2:4])[0], GRIPPER_MIN_MM), GRIPPER_MAX_MM)
             return f'{self.gripper_height} мм от пола' + ('' if data[1] else ' (не откалиброван)')
         self.call('высота гриппера', action)
 
@@ -512,9 +514,9 @@ class Teleop:
             self.call(f'лифт грааля {"вверх" if up else "вниз"} {self.args.grail_step} мм',
                       lambda: self.robot.grail_lift(up, self.args.grail_step))
         elif char in 'uj':
-            height = min(max(self.gripper_height + (self.args.gripper_step if char == 'u' else -self.args.gripper_step), 0), GRIPPER_MAX_MM)
+            height = min(max(self.gripper_height + (self.args.gripper_step if char == 'u' else -self.args.gripper_step), GRIPPER_MIN_MM), GRIPPER_MAX_MM)
             if self.call(f'гриппер на {height} мм',
-                         lambda: self.robot.gripper_move(BOARD_GRIPPER_VERTICAL, bytes([height]), 'гриппер')):
+                         lambda: self.robot.gripper_move(BOARD_GRIPPER_VERTICAL, struct.pack('<H', height), 'гриппер')):
                 self.gripper_height = height
         elif char == 'h':
             horizontal = not self.cursor_horizontal

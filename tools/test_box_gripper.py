@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 os_tasks = (ROOT / 'Core/OS_Tasks/Include/os_tasks.h').read_text()
 gripper_defines = '\n'.join(re.findall(r'#define (?:GRIPPER_CMD|BOX)_\w+\s+\w+', os_tasks))
+gripper_defines += '\n' + '\n'.join(re.findall(r'#define BOX_VALVES_(?:OPEN|CLOSE)\(.*?while \(0\)', os_tasks, re.S))
 
 stubs = r'''
 #include <stdint.h>
@@ -175,6 +176,11 @@ static int find(const char* text, int from)
 int main(void) {
     const uint32_t pumps = SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_5;
     const uint32_t valves = SPI_POWER_OUTPUT_2 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_6;
+    /* Valve polarity from os_tasks.h: the output event that opens / closes a valve and its output when closed */
+#define OPEN_EVT (BOX_VALVES_NORMALLY_OPEN ? "reset 0x%x" : "set 0x%x")
+#define CLOSE_EVT (BOX_VALVES_NORMALLY_OPEN ? "set 0x%x" : "reset 0x%x")
+#define CLOSED(v) (BOX_VALVES_NORMALLY_OPEN ? (v) : 0u)
+#define OPENED(v) (BOX_VALVES_NORMALLY_OPEN ? 0u : (v))
     char text[48];
 
 #if !LIMIT_SWITCHES_ENABLED
@@ -193,19 +199,19 @@ int main(void) {
     assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
     switch_stuck = rack_switch_stuck = 0;
     /* The travel limit holds without the switches too: the power-on position is the top */
-    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
+    assert(MoveVerticalLocked(&hw, 400) == 1 && position == 0);
     puts("PASS: switches disabled: no homing (inputs still read), only the rotation at the start");
     return 0;
 #endif
 
     /* Whole GET_WALL in order, starting above the boxes so step 1 really moves */
     reset_sim();
-    set_position(H(37));
-    outputs = valves;
+    set_position(H(BOX_GRIPPER_UP_MM + 7));
+    outputs = OPENED(valves);
     assert(GetWall(&hw) == 1);
     snprintf(text, sizeof(text), "stepper to %d", H(WALL_PICK_HEIGHT_MM));
     int pick = find(text, 0);
-    snprintf(text, sizeof(text), "reset 0x%x", (int)valves);
+    snprintf(text, sizeof(text), CLOSE_EVT, (int)valves);
     int closed = find(text, pick);
     snprintf(text, sizeof(text), "set 0x%x", (int)pumps);
     int pumped = find(text, closed);
@@ -216,7 +222,7 @@ int main(void) {
     int lift = find(text, stop);
     assert(pick >= 0 && closed > pick && pumped > closed && drive > pumped && stop > drive && lift > stop);
     assert(base_x >= WALL_APPROACH_M && base_x < WALL_APPROACH_M + 0.002f);   /* 5 cm, then stopped */
-    assert(base_speed == 0 && (outputs & pumps) == pumps && (outputs & valves) == 0 && !locked);
+    assert(base_speed == 0 && (outputs & pumps) == pumps && (outputs & valves) == CLOSED(valves) && !locked);
     assert(position == H(WALL_LIFT_HEIGHT_MM) && dxl_calls == 0);
     TickType_t drive_ms = (TickType_t)(WALL_APPROACH_M / WALL_APPROACH_SPEED_MS * 1000);
     assert(ticks >= drive_ms + WALL_HOLD_MS);
@@ -225,7 +231,7 @@ int main(void) {
     reset_sim();
     lock_refused = 1;
     assert(GetWall(&hw) == 0);
-    assert(n_events == 0 && outputs == 0 && base_speed == 0);
+    assert(n_events == 0 && outputs == 0 && base_speed == 0);   /* nothing touched */
 
     /* Step 4 times out (the base does not move): the base is stopped, no lift */
     reset_sim();
@@ -245,23 +251,23 @@ int main(void) {
 
     /* PUT_WALL: height, pumps off, valves open, pause, 5 cm backward */
     reset_sim();
-    set_position(H(37));
+    set_position(H(BOX_GRIPPER_UP_MM + 7));
     outputs = pumps;
     assert(PutWall(&hw) == 1);
     snprintf(text, sizeof(text), "stepper to %d", H(WALL_PUT_HEIGHT_MM));
     int down = find(text, 0);
     snprintf(text, sizeof(text), "reset 0x%x", (int)pumps);
     int pumps_off = find(text, down);
-    snprintf(text, sizeof(text), "set 0x%x", (int)valves);
+    snprintf(text, sizeof(text), OPEN_EVT, (int)valves);
     int opened = find(text, pumps_off);
     snprintf(text, sizeof(text), "speed %d mm/s", -(int)(WALL_APPROACH_SPEED_MS * 1000 + 0.5f));
     int back = find(text, opened);
     int stopped = find("speed 0 mm/s", back);
-    snprintf(text, sizeof(text), "reset 0x%x", (int)valves);
+    snprintf(text, sizeof(text), CLOSE_EVT, (int)valves);
     int closed_again = find(text, stopped);
     assert(down >= 0 && pumps_off > down && opened > pumps_off && back > opened && stopped > back && closed_again > stopped);
     assert(base_x <= -WALL_APPROACH_M && base_x > -WALL_APPROACH_M - 0.002f && base_speed == 0);
-    assert((outputs & pumps) == 0 && (outputs & valves) == 0 && !locked);
+    assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves) && !locked);
     assert(ticks >= WALL_HOLD_MS + drive_ms);
 
     /* PUT_WALL, step 1 fails: the wall is not released */
@@ -275,12 +281,12 @@ int main(void) {
     reset_sim();
     drive_blocked = 1;
     assert(PutWall(&hw) == 0);
-    assert(base_speed == 0 && (outputs & valves) == 0 && !locked);
+    assert(base_speed == 0 && (outputs & valves) == CLOSED(valves) && !locked);
 
 
     /* BUILD_DOOR: the exact order of every hardware command */
     reset_sim();
-    const int start_steps = H(30);
+    const int start_steps = H(BOX_GRIPPER_UP_MM);
     set_position(start_steps);
     outputs = pumps;
     dxl_angle[106] = PINION_START_ANGLE;
@@ -291,23 +297,23 @@ int main(void) {
     int slow = (int)(WALL_APPROACH_SPEED_MS * 1000 + 0.5f);
     EXPECT("cursor %d", CURSOR_VERT_ANGLE);                                     /* 1 */
     EXPECT("stepper to %d", H(BOX_GRIPPER_DOWN_MM));        /* 2 */
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_1); EXPECT("set 0x%x", (int)SPI_POWER_OUTPUT_2);
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_2);                              /* 3 left */
+    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_1); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_2);
+    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_2);                                 /* 3 left */
     EXPECT("stepper to %d", start_steps);                                       /* 4 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 5 */
     EXPECT("pinion %d", PINION_START_ANGLE + (int)((float)DOOR_SLIDE_MM * PINION_MM_TO_DEG));  /* 6 */
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 7 */
     EXPECT("stepper to %d", H(BOX_GRIPPER_DOWN_MM));        /* 8 */
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_3); EXPECT("set 0x%x", (int)SPI_POWER_OUTPUT_4);
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_4);                              /*   middle */
+    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_3); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_4);
+    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_4);                                 /*   middle */
     EXPECT("stepper to %d", start_steps);                                       /* 9 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 10 */
     EXPECT("cursor %d", CURSOR_HOR_ANGLE);                                      /* 11 */
     EXPECT("stepper to %d", H(DOOR_TOP_HEIGHT_MM));         /* 12 */
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 13 */
     EXPECT("stepper to %d", H(DOOR_TOP_PLACE_HEIGHT_MM));   /* 14 */
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_5); EXPECT("set 0x%x", (int)SPI_POWER_OUTPUT_6);
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_6);                              /*    right */
+    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_5); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_6);
+    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_6);                                 /*    right */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 15 */
     EXPECT("cursor %d", CURSOR_HOR_ANGLE);                                      /* 16 */
     EXPECT("stepper to %d", H(DOOR_END_HEIGHT_MM));
@@ -318,7 +324,7 @@ int main(void) {
         }
     }
     assert(base_speed == 0 && base_x < -WALL_APPROACH_M + 0.006f && base_x > -WALL_APPROACH_M - 0.006f);
-    assert((outputs & (pumps | valves)) == 0 && !locked);
+    assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves) && !locked);
 
     /* BUILD_DOOR: the rack cannot be read after step 5 - stop there, the base is stopped */
     reset_sim();
@@ -368,9 +374,9 @@ int main(void) {
     /* Before the match: valves closed, pumps off, homed, gripper horizontal at the top, then the start height */
     reset_sim();
     switch_phys = 3000;
-    outputs = pumps | valves;
+    outputs = pumps | OPENED(valves);
     PrepareBeforeMatch(&hw);
-    assert((outputs & (pumps | valves)) == 0);
+    assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves));
     snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
     assert(find(text, 0) >= 0 && !locked);
     assert(BoxGripperHomed() == 1 && phys - zero == H(BOX_GRIPPER_START_MM) && find(text, 0) > find("zero 0", 0));
@@ -433,8 +439,9 @@ int main(void) {
 
     /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the top, the rack within 0..300 deg */
     reset_sim();
-    assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
+    assert(MoveVerticalLocked(&hw, 400) == 1 && position == 0);
     assert(MoveVerticalTo(&hw, -1000000) == 1 && position == -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS);
+    assert(MoveVerticalLocked(&hw, 0) == 1 && position == H(BOX_GRIPPER_DOWN_MM));   /* never below the boxes on the floor */
     /* The rack keeps only the pinion range 0..300 deg for now (the half-length limit is commented out) */
     assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(400);
     assert(pinion_now == PINION_MAX_ANGLE);
