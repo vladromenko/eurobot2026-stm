@@ -29,12 +29,12 @@ volatile uint16_t magazine_angle = GUN_MAGAZINE_CLOSED_ANGLE;  // the last angle
    TODO: the pulse range is not calibrated */
 #define MAGAZINE_SERVO_CH           RC_SERVO_4      // PWM4, PD12
 #define MAGAZINE_SERVO_MIN_US       500
-#define MAGAZINE_SERVO_MAX_US       2500
+#define MAGAZINE_SERVO_MAX_US       8000
 #define MAGAZINE_MOVE_MS            500     // no position feedback: the time for a full move
 
 /* BOARD_GUN_FIRE. TODO: duty and the dump time are not set yet; the angles are in os_tasks.h */
 #define GUN_IMPELLER_DUTY_PCT       75      // impeller duty while firing
-#define GUN_SPIN_UP_MS              2500    // impeller spin-up before the magazine opens
+#define GUN_SPIN_UP_MS              8000    // impeller spin-up before the magazine opens
 #define GUN_DUMP_MS                 2000    // the magazine stays open while the balls fall out
 
 

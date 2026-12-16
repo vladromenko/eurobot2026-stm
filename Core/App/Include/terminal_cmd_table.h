@@ -50,7 +50,7 @@
 #define BOARD_BOX_GRIPPER_DOWN              0x11    /* [17] Stepper 1 down until the boxes touch the ground; answers after the move */
 
 /*  Gun: impeller and ball magazine  */
-#define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 2.5 s spin-up, magazine opens, balls fall out, magazine closes; answers 1 at once */
+#define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 8 s spin-up, magazine opens, balls fall out, magazine closes; answers 1 at once */
 
 /*  Grail gripper: pick (PWM5), table (PWM6) and lift (PWM7) servos, stepper lift on Stepper 2  */
 #define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Grab, lift to the top switches, put on the table; answers after the sequence */

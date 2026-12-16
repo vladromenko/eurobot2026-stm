@@ -428,7 +428,7 @@ static void BoxGripperDown(uint8_t* data, uint8_t data_length)
 static void GunFire(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GunTask: impeller on, 2.5 s spin-up, the magazine opens, the balls fall out, it closes again.
+   *  No data. GunTask: impeller on, 8 s spin-up, the magazine opens, the balls fall out, it closes again.
    *  Answers 1 at once; the impeller stays on until the match end or an emergency stop.
    */
   struct terminal_response_s terminal_response;
