@@ -165,6 +165,10 @@ static struct motor_s motor[MOTORS_NUMBER] = {	[0].ll_tim_channel = LL_TIM_CHANN
 												[2].ll_tim_channel = LL_TIM_CHANNEL_CH3,
 												[3].ll_tim_channel = LL_TIM_CHANNEL_CH4};
 
+/*	1 - the motor turns the other way: a bigger position still means the same direction in the tasks.
+	Stepper 1 (box gripper height): + is up in box_gripper_task.c, the motor drove it down	*/
+static const uint8_t reversed[MOTORS_NUMBER] = {[STEPPER_MOTOR_1] = 1};
+
 
 
 static inline uint32_t TIM_IsActiveFlag_CC(TIM_TypeDef *TIMx, uint32_t m_index)
@@ -415,10 +419,10 @@ static void StepToPosisition(enum l6474h_motor_s m_index, int32_t position, uint
 
 	if(position > motor[m_index].present_position){
 		motor[m_index].start_dec_point = position - steps;
-		L6474H.SetDirection(m_index,DIRECTION_FORWARD);
+		L6474H.SetDirection(m_index, reversed[m_index] ? DIRECTION_BACKWARD : DIRECTION_FORWARD);
 	}else{
 		motor[m_index].start_dec_point = position + steps;
-		L6474H.SetDirection(m_index,DIRECTION_BACKWARD);
+		L6474H.SetDirection(m_index, reversed[m_index] ? DIRECTION_FORWARD : DIRECTION_BACKWARD);
 	}
 
 	uint32_t primask = TIM1_Lock();
