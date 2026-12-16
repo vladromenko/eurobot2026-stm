@@ -61,7 +61,7 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 
 #define CURSOR_SPEED                600
 #define CURSOR_HOR_ANGLE            140
-#define CURSOR_VERT_ANGLE           50
+#define CURSOR_VERT_ANGLE           80
 
 #define PINION_SPEED                800
 #define PINION_START_ANGLE          148     // the middle of the rack until it is homed
@@ -133,7 +133,7 @@ static int32_t RackLimit(int32_t angle)
 uint8_t BoxGripperTopSwitchPressed(void)
 {
     return LIMIT_SWITCHES_ENABLED &&
-           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13) ? 1 : 0)
+           (LL_GPIO_IsInputPinSet(BOX_GRIPPER_TOP_SWITCH_GPIO_PORT, BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14) ? 1 : 0)
            == BOX_GRIPPER_TOP_SWITCH_PRESSED;
 }
 

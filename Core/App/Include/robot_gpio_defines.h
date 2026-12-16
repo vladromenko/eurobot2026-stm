@@ -44,7 +44,7 @@
 
 /* Box gripper upper limit switch: homing of Stepper 1. TODO: the input and its level are not confirmed */
 #define	BOX_GRIPPER_TOP_SWITCH_GPIO_PORT	GPIOC
-#define	BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13	GPIO26_PC13
+#define	BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14	GPIO28_PC14
 #define	BOX_GRIPPER_TOP_SWITCH_PRESSED		0		// input level while pressed: 0 - the switch closes to GND
 
 /* Box gripper rack (slide) limit switch at one end: homing of the pinion. TODO: the input and its level are not confirmed */

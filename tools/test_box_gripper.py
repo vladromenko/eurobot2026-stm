@@ -84,7 +84,7 @@ static int rack_switch_stuck;
 #define LIMIT_SWITCHES_ENABLED 1
 #endif
 #define BOX_GRIPPER_TOP_SWITCH_GPIO_PORT 0
-#define BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13 1
+#define BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14 1
 #define BOX_GRIPPER_TOP_SWITCH_PRESSED 0
 #define BOX_GRIPPER_SLIDE_SWITCH_GPIO_PORT 0
 #define BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1 2
@@ -95,7 +95,7 @@ static uint32_t LL_GPIO_IsInputPinSet(int port, uint32_t pin)
     (void)port;
     if (pin == BOX_GRIPPER_SLIDE_SWITCH_GPIO7_PD1)
         return !(rack_switch_stuck || pinion_now <= rack_switch_angle) == !BOX_GRIPPER_SLIDE_SWITCH_PRESSED;
-    assert(pin == BOX_GRIPPER_TOP_SWITCH_GPIO26_PC13);
+    assert(pin == BOX_GRIPPER_TOP_SWITCH_GPIO28_PC14);
     pressed = switch_stuck || phys >= switch_phys;
     return !pressed == !BOX_GRIPPER_TOP_SWITCH_PRESSED;
 }
