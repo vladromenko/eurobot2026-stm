@@ -76,7 +76,7 @@
 #define BOARD_GRAIL_LIFT_DOWN               0x21    /* [33] Lower the grail lift (Stepper 2) by N mm */
 #define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm above the floor (uint16) */
 #define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical; answers status, bus error, angle */
-#define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Slide the gripper along the rack (pinion dynamixel), int32 mm */
+#define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Gripper along the rack (pinion), int32 mm from the middle, +-75, between the end angles */
 #define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Valve outputs on (normally open valves: closed), bits 0-3 = outputs 2/4/6/8; no data - 1-3 */
 #define BOARD_POWER_OFF_VALVES              0x26    /* [38] [mask 0..15] Valve outputs off (valves open); no data - all four */
 #define BOARD_MAGAZINE_SET_ANGLE            0x27    /* [39] Magazine angle, deg (uint16, 0..300); answers after the move: 1 reached, 0 timeout/error/busy */
@@ -86,9 +86,12 @@
 #define BOARD_BOX_GRIPPER_GET_STATE         0x2B    /* [43] Upper switch, homed, height mm above the floor (int16), rack switch, rack homed */
 
 #define BOARD_GET_LIMIT_SWITCHES            0x2C    /* [44] Which switches are enabled, all limit switch inputs as they are, homed flags */
+#define BOARD_RACK_JOG                      0x2D    /* [45] Slider: slowly by int16 pinion deg, no rack limits; answers status + BOARD_RACK_GET data */
+#define BOARD_RACK_GET                      0x2E    /* [46] Slider: status, pinion angle, left end angle, right end angle (int32), angle (uint16) */
+#define BOARD_RACK_SET_LIMIT                0x2F    /* [47] Slider: the pinion angle here is the left (0) or the right (1) end of the rack */
 
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_GET_LIMIT_SWITCHES + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_RACK_SET_LIMIT + 1)
 
 #ifdef __cplusplus
 }

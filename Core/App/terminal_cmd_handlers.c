@@ -56,6 +56,8 @@ extern volatile uint8_t grail_cmd_status;
 extern uint16_t gripper_height;
 extern uint8_t cursor_pos;
 extern int32_t rack_distance_mm;
+extern int16_t rack_jog_deg;
+extern uint8_t rack_limit_side;
 extern volatile uint8_t grail_pick_toggle;
 extern volatile uint8_t grail_shelf_toggle;
 extern volatile uint8_t grail_lift_cmd;
@@ -720,10 +722,10 @@ static void ToggleCursor(uint8_t* data, uint8_t data_length)
 
 static void SlideGripper(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0..3] - distance along the rack, mm (int32) from the start position  */
+  /*  data[0..3] - position along the rack, mm (int32) from its middle, within +-75 mm  */
   if(data_length >= 4 && gripper_cmd == GRIPPER_CMD_NONE)
     ByteTo_Word32(data, &rack_distance_mm);
-  RunGripperCmd(BOARD_GRIPPER_SLIDE, (data_length >= 4) ? GRIPPER_CMD_SLIDE : GRIPPER_CMD_NONE, 2000);
+  RunGripperCmd(BOARD_GRIPPER_SLIDE, (data_length >= 4) ? GRIPPER_CMD_SLIDE : GRIPPER_CMD_NONE, 8000);
 }
 
 static void RunMagazineCmd(uint8_t terminal_cmd, uint8_t cmd, uint32_t timeout_ms)
@@ -845,6 +847,48 @@ static void GetLimitSwitches(uint8_t* data, uint8_t data_length)
   Terminal.SendResponse(&terminal_response);
 }
 
+/* Slider calibration (./calibrate_slider.sh): runs one rack request in BoxGripperTask, then answers
+   [status, pinion angle, left end angle, right end angle (int32 deg), last angle read (uint16)] */
+static void RackAnswer(uint8_t terminal_cmd, uint8_t cmd)
+{
+  struct terminal_response_s terminal_response;
+  int32_t position, left, right;
+  uint16_t raw;
+
+  terminal_response.cmd = terminal_cmd;
+  terminal_response.data[0] = WaitTaskCmd(&gripper_cmd, &gripper_cmd_status, cmd, 6000);
+  BoxGripperRackState(&position, &left, &right, &raw);
+  Word32_ToByte(&position, &terminal_response.data[1]);
+  Word32_ToByte(&left, &terminal_response.data[5]);
+  Word32_ToByte(&right, &terminal_response.data[9]);
+  Word16_ToByte(&raw, &terminal_response.data[13]);
+  terminal_response.data_length = 15;
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void RackJog(uint8_t* data, uint8_t data_length)
+{
+  /*  data[0..1] - int16 pinion deg, the sign as the pinion angle  */
+  if(data_length >= 2 && gripper_cmd == GRIPPER_CMD_NONE)
+    ByteTo_Word16(data, &rack_jog_deg);
+  RackAnswer(BOARD_RACK_JOG, (data_length >= 2) ? GRIPPER_CMD_RACK_JOG : GRIPPER_CMD_NONE);
+}
+
+static void RackGet(uint8_t* data, uint8_t data_length)
+{
+  (void)data;
+  (void)data_length;
+  RackAnswer(BOARD_RACK_GET, GRIPPER_CMD_RACK_READ);
+}
+
+static void RackSetLimit(uint8_t* data, uint8_t data_length)
+{
+  /*  data[0] - 0: the pinion angle here is the left end, 1: the right end  */
+  if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
+    rack_limit_side = data[0];
+  RackAnswer(BOARD_RACK_SET_LIMIT, (data_length >= 1) ? GRIPPER_CMD_RACK_SET_LIMIT : GRIPPER_CMD_NONE);
+}
+
 void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t data_length) = {[BOARD_PING] = Ping,
                                                                                               [BOARD_EMERGENCY_STOP] = EmergencyStop,
                                                                                               [BOARD_AX_GET_ANGLE] = AX_GetAngle,
@@ -889,7 +933,10 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_MAGAZINE_RELEASE] = MagazineRelease,
                                                                                               [BOARD_BOX_GRIPPER_HOME] = BoxGripperHome,
                                                                                               [BOARD_BOX_GRIPPER_GET_STATE] = BoxGripperGetState,
-                                                                                              [BOARD_GET_LIMIT_SWITCHES] = GetLimitSwitches
+                                                                                              [BOARD_GET_LIMIT_SWITCHES] = GetLimitSwitches,
+                                                                                              [BOARD_RACK_JOG] = RackJog,
+                                                                                              [BOARD_RACK_GET] = RackGet,
+                                                                                              [BOARD_RACK_SET_LIMIT] = RackSetLimit
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

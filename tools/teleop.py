@@ -56,7 +56,8 @@ GRIPPER_MAX_MM = 330
 MAGAZINE_TIMEOUT = 5.0
 MAGAZINE_MAX_ANGLE = 300
 # Pinion range 0..300 deg from 148 deg at 3.979 deg/mm
-RACK_MIN_MM, RACK_MAX_MM = -37, 38
+# The rack (slider) is 150 mm, positions from its middle (RACK_LENGTH_MM in box_gripper_task.c)
+RACK_MIN_MM, RACK_MAX_MM = -75, 75
 
 # enum impeller_state_e in impeller.h
 IMPELLER_STATES = {0: 'выкл', 2: 'ВКЛ'}

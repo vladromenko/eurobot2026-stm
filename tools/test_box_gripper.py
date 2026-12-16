@@ -18,6 +18,7 @@ stubs = r'''
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include "spi_gpo_defines.h"
 typedef uint32_t TickType_t;
 typedef void* TaskHandle_t;
@@ -25,6 +26,7 @@ typedef uint32_t StackType_t;
 typedef int StaticTask_t;
 typedef uint32_t UBaseType_t;
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
+#define portTICK_PERIOD_MS 1
 struct os_task_base_s { void (*CreateTask)(UBaseType_t); TaskHandle_t (*GetTaskHandle)(void); };
 static TaskHandle_t xTaskCreateStatic(void (*f)(void*), const char* n, uint32_t s, void* a, UBaseType_t p, StackType_t* b, StaticTask_t* t)
 { (void)f; (void)n; (void)s; (void)a; (void)p; (void)b; (void)t; return 0; }
@@ -126,31 +128,39 @@ static void out_reset(uint32_t pins) { outputs &= ~pins; event("reset 0x%x", (in
 struct spi_gpo_s { void (*SetOutputPin)(uint32_t); void (*ResetOutputPin)(uint32_t); };
 static const struct spi_gpo_s spi_gpo = {out_set, out_reset};
 
-/* Dynamixels: a goal angle is reached at once, except the pinion: PINION_DEG_PER_MS while the time goes */
+/* Dynamixels: a goal angle is reached at once. The pinion is in wheel mode: it turns at the commanded speed
+   (0.111 rpm per unit), its angle reads wrap at 360 deg and stay at 300 in the 300..360 dead zone */
 typedef int USART_TypeDef;
 enum bus_devices_e { GRIPPER_TOP, GRIPPER_BOTTOM, GRIPPER_CURSOR, GRIPPER_PINION, BUS_DEVICES_NUMBER };
 struct bus_device_s { USART_TypeDef* usart; uint8_t id; };
 static const struct bus_device_s bus_devices[BUS_DEVICES_NUMBER] = {{0, 103}, {0, 102}, {0, 13}, {0, 106}};
 static uint16_t dxl_angle[256];
 static int dxl_calls, pinion_read_error;
+static int pinion_joint;
 static void d_speed(USART_TypeDef* u, uint8_t id, int16_t s) { (void)u; (void)id; (void)s; ++dxl_calls; }
 static void d_torque(USART_TypeDef* u, uint8_t id) { (void)u; (void)id; ++dxl_calls; }
-#define PINION_DEG_PER_MS 1
+static void d_joint(USART_TypeDef* u, uint8_t id) { (void)u; assert(id == 106); pinion_joint = 1; }
+/* The pinion (joint mode) turns 1 deg/ms towards its goal */
 static void pinion_advance(TickType_t t)
 {
-    int32_t step = (int32_t)t * PINION_DEG_PER_MS;
+    int32_t step = (int32_t)t;
     if (pinion_goal > pinion_now) pinion_now = (pinion_goal - pinion_now > step) ? pinion_now + step : pinion_goal;
     else pinion_now = (pinion_now - pinion_goal > step) ? pinion_now - step : pinion_goal;
 }
 static void d_angle(USART_TypeDef* u, uint8_t id, uint16_t a)
-{ (void)u; ++dxl_calls; dxl_angle[id] = a; if (id == 106) pinion_goal = a; event(id == 13 ? "cursor %d" : "pinion %d", a); }
+{
+    (void)u; ++dxl_calls; dxl_angle[id] = a;
+    if (id == 106) { assert(pinion_joint && a <= 300); pinion_goal = a; }
+    event(id == 13 ? "cursor %d" : "pinion %d", a);
+}
 static uint8_t d_get(USART_TypeDef* u, uint8_t id, uint16_t* a)
 { (void)u; ++dxl_calls; *a = id == 106 ? (uint16_t)pinion_now : dxl_angle[id]; return id == 106 && pinion_read_error; }
 struct dynamixel_ax_s {
   void (*SetMovingSpeed)(USART_TypeDef*, uint8_t, int16_t); void (*TorqueEnable)(USART_TypeDef*, uint8_t);
   void (*SetAngle)(USART_TypeDef*, uint8_t, uint16_t); uint8_t (*GetAngle)(USART_TypeDef*, uint8_t, uint16_t*);
+  void (*SetJointMode)(USART_TypeDef*, uint8_t);
 };
-static const struct dynamixel_ax_s ax = {d_speed, d_torque, d_angle, d_get};
+static const struct dynamixel_ax_s ax = {d_speed, d_torque, d_angle, d_get, d_joint};
 
 struct hw_instance_s {
   const struct dynamixel_ax_s* dynamixel_ax; const struct bus_device_s* bus_devices;
@@ -161,12 +171,19 @@ static const struct hw_instance_s* GetHwInstance(void) { return &hw; }
 '''
 
 harness = r'''
+/* The pinion angles of the rack */
+#define RACK_MIDDLE ((RACK_LEFT_ANGLE + RACK_RIGHT_ANGLE) / 2)
+#define RACK_ANGLE(mm) (RACK_MIDDLE + (int32_t)((float)(mm) * (RACK_RIGHT_ANGLE - RACK_LEFT_ANGLE) / RACK_LENGTH_MM))
+#define RACK_AT(a) (abs(pinion_now - (int32_t)(a)) <= RACK_TOLERANCE)
+
 static void reset_sim(void)
 { n_events = 0; ticks = 0; base_x = 0; base_speed = 0; phys = zero = target_phys = 0; outputs = 0;
   switch_phys = 1 << 30; switch_stuck = 0;
-  pinion_now = pinion_goal = PINION_START_ANGLE; rack_switch_angle = -1000; rack_switch_stuck = 0;
-  pinion_middle_angle = PINION_START_ANGLE; rack_homed = 0;
-  locked = lock_refused = move_blocked = drive_blocked = 0; dxl_calls = pinion_read_error = 0; }
+  rack_switch_angle = -1000; rack_switch_stuck = 0; pinion_read_error = 0;
+  pinion_now = pinion_goal = RACK_MIDDLE; pinion_joint = 0;
+  rack_left_angle = RACK_LEFT_ANGLE; rack_right_angle = RACK_RIGHT_ANGLE; rack_homed = 0;
+  InitRack(&hw);   /* as at power-on: joint mode */
+  locked = lock_refused = move_blocked = drive_blocked = 0; dxl_calls = 0; n_events = 0; }
 
 #define H(mm) (((mm) - BOX_GRIPPER_TOP_MM) * VERTICAL_MM_TO_STEPS)   /* steps of a height above the floor */
 
@@ -187,16 +204,16 @@ int main(void) {
     /* No switches: nothing drives towards one or is homed; the gripper is only rotated at the start */
     reset_sim();
     switch_phys = 3000;
-    rack_switch_angle = 60;
+    rack_switch_angle = RACK_LEFT_ANGLE;
     PrepareBeforeMatch(&hw);
     snprintf(text, sizeof(text), "cursor %d", CURSOR_HOR_ANGLE);
-    assert(find(text, 0) >= 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    assert(find(text, 0) >= 0 && find("zero 0", 0) < 0 && position == 0 && pinion_now == RACK_MIDDLE);
     assert(BoxGripperHomed() == 0 && BoxGripperSlideHomed() == 0 && !locked);
-    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == RACK_MIDDLE);
     /* The inputs are still read, for ./start.sh --switches */
     switch_stuck = rack_switch_stuck = 1;
     assert(BoxGripperTopSwitchPressed() == 1 && BoxGripperSlideSwitchPressed() == 1);
-    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == PINION_START_ANGLE);
+    assert(HomeAndPark(&hw, 0) == 0 && HomeRack(&hw) == 0 && position == 0 && pinion_now == RACK_MIDDLE);
     switch_stuck = rack_switch_stuck = 0;
     /* The travel limit holds without the switches too: the power-on position is the top */
     assert(MoveVerticalLocked(&hw, 400) == 1 && position == 0);
@@ -289,26 +306,27 @@ int main(void) {
     const int start_steps = H(BOX_GRIPPER_UP_MM);
     set_position(start_steps);
     outputs = pumps;
-    dxl_angle[106] = PINION_START_ANGLE;
     assert(BuildDoor(&hw) == 1);
     char expected[64][48];
     int n = 0;
 #define EXPECT(...) snprintf(expected[n++], sizeof(expected[0]), __VA_ARGS__)
     int slow = (int)(WALL_APPROACH_SPEED_MS * 1000 + 0.5f);
+    EXPECT("pinion %d", (int)RACK_ANGLE(DOOR_LEFT_MM));                         /* 0 the rack left */
     EXPECT("cursor %d", CURSOR_VERT_ANGLE);                                     /* 1 */
     EXPECT("stepper to %d", H(BOX_GRIPPER_DOWN_MM));        /* 2 */
     EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_5); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_6);
     EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_6);                                 /* 3 left: PO5/PO6 */
     EXPECT("stepper to %d", start_steps);                                       /* 4 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 5 */
-    EXPECT("pinion %d", PINION_START_ANGLE + (int)((float)DOOR_SLIDE_MM * PINION_MM_TO_DEG));  /* 6 */
+    EXPECT("pinion %d", (int)RACK_ANGLE(DOOR_RIGHT_MM));                        /* 6 the rack right */
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 7 */
     EXPECT("stepper to %d", H(BOX_GRIPPER_DOWN_MM));        /* 8 */
     EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_3); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_4);
     EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_4);                                 /*   middle */
     EXPECT("stepper to %d", start_steps);                                       /* 9 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 10 */
-    EXPECT("cursor %d", CURSOR_HOR_ANGLE);                                      /* 11 */
+    EXPECT("pinion %d", (int)RACK_ANGLE(DOOR_TOP_MM));                          /* 11 the rack middle */
+    EXPECT("cursor %d", CURSOR_HOR_ANGLE);
     EXPECT("stepper to %d", H(DOOR_TOP_HEIGHT_MM));         /* 12 */
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 13 */
     EXPECT("stepper to %d", H(DOOR_TOP_PLACE_HEIGHT_MM));   /* 14 */
@@ -325,24 +343,28 @@ int main(void) {
     }
     assert(base_speed == 0 && base_x < -WALL_APPROACH_M + 0.006f && base_x > -WALL_APPROACH_M - 0.006f);
     assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves) && !locked);
+    assert(RACK_AT(RACK_ANGLE(DOOR_TOP_MM)));                                  /* 11. the rack ends in the middle */
 
     /* BUILD_DOOR started below the working height (boxes on the floor): up to BOX_GRIPPER_UP_MM first */
     reset_sim();
     set_position(H(BOX_GRIPPER_DOWN_MM));
-    dxl_angle[106] = PINION_START_ANGLE;
     assert(BuildDoor(&hw) == 1);
     snprintf(text, sizeof(text), "stepper to %d", H(BOX_GRIPPER_UP_MM));
     assert(find(text, 0) == 0);
-    snprintf(text, sizeof(text), "cursor %d", CURSOR_VERT_ANGLE);
+    snprintf(text, sizeof(text), "pinion %d", (int)RACK_ANGLE(DOOR_LEFT_MM));
     assert(find(text, 0) == 1);
+    snprintf(text, sizeof(text), "cursor %d", CURSOR_VERT_ANGLE);
+    assert(find(text, 0) == 2);
 
-    /* BUILD_DOOR: the rack cannot be read after step 5 - stop there, the base is stopped */
+    /* BUILD_DOOR: the rack cannot be read at step 0 - stop there, nothing else moves */
     reset_sim();
     set_position(start_steps);
     pinion_read_error = 1;
     assert(BuildDoor(&hw) == 0);
-    assert(base_speed == 0 && find("pinion 0", 0) < 0 && !locked);
+    assert(base_speed == 0 && !locked);
     snprintf(text, sizeof(text), "speed %d mm/s", slow);
+    assert(find(text, 0) < 0);
+    snprintf(text, sizeof(text), "cursor %d", CURSOR_VERT_ANGLE);
     assert(find(text, 0) < 0);
 
 
@@ -396,67 +418,81 @@ int main(void) {
     PrepareBeforeMatch(&hw);
     assert(BoxGripperHomed() == 0 && find("zero 0", 0) < 0 && find(text, 0) < 0 && !locked);
 
-    /* Rack: towards the switch side, stop on the switch, then RACK_LENGTH_MM / 2 away from it */
-    const int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
-    const int32_t away = RACK_SWITCH_SIDE_ANGLE == 0 ? 1 : -1;
-    assert(RACK_SWITCH_SIDE_ANGLE == 0);   /* the simulated switch is on the small angles */
+    /* Rack: mm from the middle between the end angles, kept between the ends */
     reset_sim();
-    pinion_now = pinion_goal = 200;
-    rack_switch_angle = 60;
-    assert(HomeRack(&hw) == 1 && BoxGripperSlideHomed() == 1);
-    assert(pinion_middle_angle >= 60 + away * half - 3 && pinion_middle_angle <= 60 + away * half);
-    vTaskDelay(100);   /* the move is reported within ANGLE_TOLERANCE, the pinion gets there just after */
-    assert(pinion_now == pinion_middle_angle);
-    assert(SlideGripper(&hw, 10) == 1); vTaskDelay(100);
-    assert(pinion_now == pinion_middle_angle + (int32_t)(10 * PINION_MM_TO_DEG));
-    assert(SlideGripper(&hw, 0) == 1); vTaskDelay(100);
-    assert(pinion_now == pinion_middle_angle);
+    assert(SlideGripper(&hw, 30) == 1 && RACK_AT(RACK_ANGLE(30)));
+    assert(SlideGripper(&hw, -75) == 1 && RACK_AT(RACK_LEFT_ANGLE));
+    assert(SlideGripper(&hw, 0) == 1 && RACK_AT(RACK_MIDDLE));
+    assert(SlideGripper(&hw, 1000) == 1 && RACK_AT(RACK_RIGHT_ANGLE));
+    assert(SlideGripper(&hw, -1000) == 1 && RACK_AT(RACK_LEFT_ANGLE));
+    /* A bus error: answer 0 */
+    pinion_read_error = 1;
+    assert(SlideGripper(&hw, 30) == 0);
+    pinion_read_error = 0;
 
-    /* Started on the switch: away by RACK_HOMING_CLEAR_MM first */
+    /* Calibration (./calibrate_slider.sh): slow jogs, the angles here are the ends, the middle is between them */
     reset_sim();
-    pinion_now = pinion_goal = 50;
-    rack_switch_angle = 60;
-    assert(HomeRack(&hw) == 1 && pinion_middle_angle <= 60 + half && pinion_middle_angle >= 60 + half - 3);
+    for (int i = 0; i < 25; ++i)
+        assert(JogRack(&hw, -4) == 1);
+    assert(RACK_AT(RACK_MIDDLE - 100) && SetRackLimit(&hw, 0) == 1);
+    for (int i = 0; i < 10; ++i)
+        assert(JogRack(&hw, 20) == 1);
+    assert(RACK_AT(RACK_MIDDLE + 100) && SetRackLimit(&hw, 1) == 1);
+    {
+        int32_t rack_pos, left, right; uint16_t raw;
+        BoxGripperRackState(&rack_pos, &left, &right, &raw);
+        assert(abs(left - (RACK_MIDDLE - 100)) <= RACK_TOLERANCE && abs(right - (RACK_MIDDLE + 100)) <= RACK_TOLERANCE);
+        assert(rack_pos == right && raw == right);
+    }
+    assert(SlideGripper(&hw, 0) == 1 && abs(pinion_now - (rack_left_angle + rack_right_angle) / 2) <= RACK_TOLERANCE);
+    assert(SlideGripper(&hw, 1000) == 1 && RACK_AT(rack_right_angle));
+    assert(SlideGripper(&hw, -1000) == 1 && RACK_AT(rack_left_angle));
+    assert(SetRackLimit(&hw, 2) == 0);
+    /* The jog has no rack limit, only the pinion 0..300 */
+    for (int i = 0; i < 6; ++i)
+        assert(JogRack(&hw, -20) == 1 || pinion_now == 0);
+    assert(pinion_now < rack_left_angle);
 
-    /* No switch: the pinion stops where the timeout found it, not homed, the middle is unchanged */
+    /* Rack homing: slowly to the switch end, that angle is the end, the other end the span away, then the middle */
+    assert(RACK_SWITCH_ON_LEFT);   /* the simulated switch is on the small angles */
     reset_sim();
-    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0 && pinion_middle_angle == PINION_START_ANGLE);
-    assert(pinion_goal == pinion_now);
+    rack_switch_angle = RACK_LEFT_ANGLE;
+    assert(HomeRack(&hw) == 1 && BoxGripperSlideHomed() == 1 && RACK_AT(RACK_MIDDLE));
+    /* The span does not fit from a switch found further in: not homed */
+    reset_sim();
+    rack_switch_angle = RACK_LEFT_ANGLE + 30;
+    assert(HomeRack(&hw) == (RACK_RIGHT_ANGLE + 30 <= 300) && (RACK_RIGHT_ANGLE + 30 <= 300 || BoxGripperSlideHomed() == 0));
+
+    /* Started on the switch: away first */
+    reset_sim();
+    pinion_now = pinion_goal = RACK_LEFT_ANGLE + 5;
+    rack_switch_angle = RACK_LEFT_ANGLE + 10;
+    HomeRack(&hw);
+    assert(pinion_goal != RACK_LEFT_ANGLE + 5);
+
+    /* No switch: stopped where the timeout found it, not homed */
+    reset_sim();
+    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0 && pinion_goal == pinion_now);
 
     /* Stuck switch or a wrong input level: nothing is homed */
     reset_sim();
     rack_switch_stuck = 1;
-    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0 && pinion_middle_angle == PINION_START_ANGLE);
-
-    /* RACK_LENGTH_MM does not fit: the switch is found, the middle would be out of 0..300 */
-    reset_sim();
-    pinion_now = pinion_goal = 300;
-    rack_switch_angle = 300 - half / 2;
-    {
-        int32_t middle = rack_switch_angle + half;
-        if (middle > PINION_MAX_ANGLE)
-            assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0);
-    }
+    assert(HomeRack(&hw) == 0 && BoxGripperSlideHomed() == 0);
 
     /* Before the match: the rack first (no Stepper 1 move before it), then the height */
     reset_sim();
     switch_phys = 3000;
-    rack_switch_angle = 60;
+    rack_switch_angle = RACK_LEFT_ANGLE;
     PrepareBeforeMatch(&hw);
-    assert(BoxGripperSlideHomed() == 1 && BoxGripperHomed() == 1 && pinion_now == pinion_middle_angle);
-    snprintf(text, sizeof(text), "pinion %d", (int)pinion_middle_angle);
+    assert(BoxGripperSlideHomed() == 1 && BoxGripperHomed() == 1 && RACK_AT(RACK_MIDDLE));
+    snprintf(text, sizeof(text), "pinion %d", (int)RACK_MIDDLE);
     assert(find(text, 0) >= 0 && find(text, 0) < find("zero 0", 0));
 
-    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the top, the rack within 0..300 deg */
+    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the top (the rack: above) */
     reset_sim();
     assert(MoveVerticalLocked(&hw, 400) == 1 && position == 0);
     assert(MoveVerticalTo(&hw, -1000000) == 1 && position == -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS);
     assert(MoveVerticalLocked(&hw, 0) == 1 && position == H(BOX_GRIPPER_DOWN_MM));   /* never below the boxes on the floor */
-    /* The rack keeps only the pinion range 0..300 deg for now (the half-length limit is commented out) */
-    assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(400);
-    assert(pinion_now == PINION_MAX_ANGLE);
-    assert(SlideGripperBy(&hw, -1000) == 1); vTaskDelay(400);
-    assert(pinion_now == 0);
 
     puts("PASS: GET_WALL, PUT_WALL, BUILD_DOOR step order; homing by the upper switch and the rack switch, "
          "start preparation, travel limits");

@@ -74,6 +74,9 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_PUT_WALL        6
 #define GRIPPER_CMD_BUILD_DOOR      7
 #define GRIPPER_CMD_HOME            8
+#define GRIPPER_CMD_RACK_JOG        9
+#define GRIPPER_CMD_RACK_READ       10
+#define GRIPPER_CMD_RACK_SET_LIMIT  11
 
 /* Box gripper, shared by the terminal commands and the box_gripper_task.c sequences */
 /* Stepper 1 heights of the gripper, mm above the floor, measured on the robot. The top (BOX_GRIPPER_TOP_MM)
@@ -110,6 +113,8 @@ uint8_t BoxGripperTopSwitchPressed(void);
 uint8_t BoxGripperHomed(void);
 uint8_t BoxGripperSlideSwitchPressed(void);
 uint8_t BoxGripperSlideHomed(void);
+/* Rack (slider) counted position and its ends, pinion deg, 0 - the middle; the last angle read */
+void BoxGripperRackState(int32_t* pos, int32_t* left, int32_t* right, uint16_t* raw);
 /* Grail lift switches as they are and the servo lift homing (grail_gripper_task.c) */
 uint8_t GrailTopSwitchPressed(void);
 uint8_t GrailServoLiftSwitchPressed(void);

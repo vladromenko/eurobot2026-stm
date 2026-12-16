@@ -46,7 +46,9 @@ volatile uint8_t gripper_cmd = GRIPPER_CMD_NONE;
 volatile uint8_t gripper_cmd_status = 0;    // 1 - reached, 0 - timeout, bus error or the other stepper is moving
 uint16_t gripper_height;                    // BOARD_GRIPPER_VERTICAL: mm above the floor
 uint8_t cursor_pos;                         // 1 - horizontal, otherwise vertical
-int32_t rack_distance_mm;                   // from the middle of the rack (before its homing - from PINION_START_ANGLE)
+int32_t rack_distance_mm;                   // BOARD_GRIPPER_SLIDE: mm from the middle of the rack
+int16_t rack_jog_deg;                       // BOARD_RACK_JOG: a slow move by this many pinion degrees, no rack limits
+uint8_t rack_limit_side;                    // BOARD_RACK_SET_LIMIT: 0 - here is the left end, 1 - the right one
 
 #define TASK_STACK_SIZE             512
 
@@ -71,18 +73,22 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define CURSOR_HOR_ANGLE            43
 #define CURSOR_VERT_ANGLE           133
 
-#define PINION_SPEED                800
-#define PINION_START_ANGLE          148     // the middle of the rack until it is homed
-#define PINION_MM_TO_DEG            3.979f
+/* The rack (slider): the pinion in joint mode, the angles of the rack ends and the rack length; a position in mm
+   from the middle goes between the two angles linearly. ./calibrate_slider.sh measures the end angles
+   (BOARD_RACK_SET_LIMIT keeps them until a reset) and prints them for here */
 #define PINION_MAX_ANGLE            300
-
-/* Rack homing by its limit switch at one end, then the middle of the rack. The pinion stays in joint mode:
-   the whole travel fits in its 0..300 deg (75 mm). TODO: the switch side and the rack length are not set */
-#define RACK_LENGTH_MM              60      // the travel from the switch to the other end; the middle is half of it
-#define RACK_SWITCH_SIDE_ANGLE      0       // the pinion angle towards the switch: 0 - smaller angles (left), 300 - right
-#define RACK_HOMING_SPEED           150     // slow, AX moving speed units
-#define RACK_HOMING_CLEAR_MM        5       // moves away first if the switch is already pressed
-#define RACK_HOMING_TIMEOUT_MS      8000    // 300 deg at the homing speed takes ~6 s
+#define RACK_LEFT_ANGLE             0       // TODO: ./calibrate_slider.sh
+#define RACK_RIGHT_ANGLE            300     // TODO: ./calibrate_slider.sh
+#define RACK_LENGTH_MM              150
+#define RACK_SPEED                  800
+#define RACK_JOG_SPEED              100     // BOARD_RACK_JOG: slow, ~65 deg/s
+#define RACK_TOLERANCE              2       // deg: the jog steps are a few degrees
+#define RACK_MOVE_TIMEOUT_MS        5000    // 300 deg at RACK_JOG_SPEED take ~4.5 s
+/* Rack homing by its limit switch at one end; the other end is the RACK_RIGHT - LEFT span away from it */
+#define RACK_SWITCH_ON_LEFT         1       // 1 - the switch is at the left end, 0 - at the right one
+#define RACK_HOMING_SPEED           100
+#define RACK_HOMING_CLEAR_DEG       20      // moves away first if the switch is already pressed
+#define RACK_HOMING_TIMEOUT_MS      8000
 
 #define ANGLE_TIMEOUT_MS            1500
 #define ANGLE_TOLERANCE             10
@@ -104,7 +110,9 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define WALL_HOLD_MS                1000    // get step 5, put step 4
 
 /* BOARD_BOX_GRIPPER_BUILD_DOOR. TODO: the values are not set yet */
-#define DOOR_SLIDE_MM               20      // step 6: the rack to the right, mm (the sign sets the direction)
+#define DOOR_LEFT_MM                (-RACK_LENGTH_MM / 2)  // step 0: the rack for the first tower, mm from the middle
+#define DOOR_RIGHT_MM               (RACK_LENGTH_MM / 2)   // step 6: the rack for the second tower
+#define DOOR_TOP_MM                 0                      // step 11: the rack for the box across the towers
 #define DOOR_TOP_HEIGHT_MM          (BOX_GRIPPER_DOWN_MM + 20)  // step 12: the height to bring the top box to the towers
 #define DOOR_TOP_PLACE_HEIGHT_MM    (BOX_GRIPPER_DOWN_MM + 15)  // the height the top box is put down on the towers
 #define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM  // step 16: the height after the door is built
@@ -123,22 +131,10 @@ static StackType_t stack_buffer[TASK_STACK_SIZE];
 static StaticTask_t task_buffer;
 
 static volatile uint8_t homed;  // 1 - the stepper position is tied to the upper limit switch
-static volatile uint8_t rack_homed;                         // 1 - pinion_middle_angle is measured from the switch
-static int32_t pinion_middle_angle = PINION_START_ANGLE;   // the pinion angle in the middle of the rack
-
-/* Rack travel limit: the pinion 0..300 deg.
-   TODO: the limit of RACK_LENGTH_MM / 2 each way from the middle (from the rack homing) is off for now */
-static int32_t RackLimit(int32_t angle)
-{
-    // int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
-    //
-    // if (angle < pinion_middle_angle - half) angle = pinion_middle_angle - half;
-    // if (angle > pinion_middle_angle + half) angle = pinion_middle_angle + half;
-    if (angle < 0) angle = 0;
-    if (angle > PINION_MAX_ANGLE) angle = PINION_MAX_ANGLE;
-    return angle;
-}
-
+static volatile uint8_t rack_homed;        // 1 - the rack ends are measured from its switch
+static int32_t rack_left_angle = RACK_LEFT_ANGLE;      // the pinion angles at the rack ends
+static int32_t rack_right_angle = RACK_RIGHT_ANGLE;
+static uint16_t rack_angle;                 // the last pinion angle read
 
 /* The switch inputs are read whatever the *_SWITCH_ENABLED flags are, so they can be checked by hand:
    with 0 Home() and HomeRack() return before reading them */
@@ -318,11 +314,76 @@ static uint8_t HomeAndPark(const struct hw_instance_s* hw, uint8_t rotate_horizo
     return done;
 }
 
+/* An older firmware may have left the pinion in wheel mode */
+static void InitRack(const struct hw_instance_s* hw)
+{
+    hw->dynamixel_ax->SetJointMode(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id);
+}
+
+static uint8_t ReadRack(const struct hw_instance_s* hw)
+{
+    return hw->dynamixel_ax->GetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id,
+                                      &rack_angle) == 0;
+}
+
+/* The pinion to an angle (0..300) and the wait for it */
+static uint8_t MoveRackAngle(const struct hw_instance_s* hw, int32_t angle, int16_t speed)
+{
+    TickType_t start_time;
+
+    if (angle < 0) angle = 0;
+    if (angle > PINION_MAX_ANGLE) angle = PINION_MAX_ANGLE;
+    StartDynamixel(hw, GRIPPER_PINION, speed);
+    hw->dynamixel_ax->SetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, (uint16_t)angle);
+    start_time = xTaskGetTickCount();
+    while (xTaskGetTickCount() - start_time < pdMS_TO_TICKS(RACK_MOVE_TIMEOUT_MS)) {
+        vTaskDelay(20);
+        if (ReadRack(hw) && (int32_t)rack_angle - angle <= RACK_TOLERANCE && angle - (int32_t)rack_angle <= RACK_TOLERANCE)
+            return 1;
+    }
+    return 0;
+}
+
+/* BOARD_GRIPPER_SLIDE: mm from the middle of the rack, kept between the ends */
 static uint8_t SlideGripper(const struct hw_instance_s* hw, int32_t distance_mm)
 {
-    int32_t angle = RackLimit(pinion_middle_angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG));
+    int32_t low = (rack_left_angle < rack_right_angle) ? rack_left_angle : rack_right_angle;
+    int32_t high = (rack_left_angle < rack_right_angle) ? rack_right_angle : rack_left_angle;
+    int32_t angle = (rack_left_angle + rack_right_angle) / 2
+                    + (int32_t)((float)distance_mm * (float)(rack_right_angle - rack_left_angle) / RACK_LENGTH_MM);
 
-    return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)angle);
+    if (angle < low) angle = low;
+    if (angle > high) angle = high;
+    return MoveRackAngle(hw, angle, RACK_SPEED);
+}
+
+/* BOARD_RACK_JOG: slowly by deg from here, no rack limits: ./calibrate_slider.sh brings the rack to its ends */
+static uint8_t JogRack(const struct hw_instance_s* hw, int32_t deg)
+{
+    if (!ReadRack(hw))
+        return 0;
+    return MoveRackAngle(hw, (int32_t)rack_angle + deg, RACK_JOG_SPEED);
+}
+
+/* BOARD_RACK_SET_LIMIT: the pinion angle here is the left (0) or the right (1) end of the rack */
+static uint8_t SetRackLimit(const struct hw_instance_s* hw, uint8_t side)
+{
+    if (side > 1 || !ReadRack(hw))
+        return 0;
+    if (side == 0)
+        rack_left_angle = rack_angle;
+    else
+        rack_right_angle = rack_angle;
+    return rack_left_angle != rack_right_angle;
+}
+
+/* For BOARD_RACK_GET: the pinion angle and the end angles */
+void BoxGripperRackState(int32_t* pos, int32_t* left, int32_t* right, uint16_t* raw)
+{
+    *pos = rack_angle;
+    *left = rack_left_angle;
+    *right = rack_right_angle;
+    *raw = rack_angle;
 }
 
 /* Initialize the disabled stepper. Position zero is the power-on position until the homing */
@@ -332,6 +393,7 @@ static void InitPositions(const struct hw_instance_s* hw)
     hw->l6474h->GetStatus(STEPPER_MOTOR_1);
     hw->stepper->SetZeroPosisition(STEPPER_MOTOR_1);
     hw->stepper->Disable(STEPPER_MOTOR_1);
+    InitRack(hw);
 }
 
 /* Stepper 1 is shared with the grail lift: busy while the other one moves */
@@ -351,39 +413,27 @@ static uint8_t MoveVerticalLocked(const struct hw_instance_s* hw, uint16_t heigh
     return MoveVerticalStepsLocked(hw, HeightToSteps(height_mm));
 }
 
-/* Rack: shift the gripper by distance_mm from the measured pinion angle */
-static uint8_t SlideGripperBy(const struct hw_instance_s* hw, int32_t distance_mm)
-{
-    uint16_t angle;
-    int32_t target;
-
-    if (hw->dynamixel_ax->GetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, &angle) != 0)
-        return 0;
-    target = RackLimit((int32_t)angle + (int32_t)((float)distance_mm * PINION_MM_TO_DEG));
-    return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)target);
-}
-
-/* The pinion slowly towards the switch side until the switch closes, then to the middle of the rack:
-   RACK_LENGTH_MM / 2 away from the switch. Without the switch the pinion stops where it is, not homed */
+/* The pinion slowly towards the switch end until the switch closes: that angle is the end, the other end is the
+   RACK_RIGHT - LEFT span away from it; then to the middle. Without the switch the pinion stops, not homed */
 static uint8_t HomeRack(const struct hw_instance_s* hw)
 {
-    const struct bus_device_s* pinion = &hw->bus_devices[GRIPPER_PINION];
-    int32_t away = (RACK_SWITCH_SIDE_ANGLE == 0) ? 1 : -1;     // the angle sign away from the switch
+    int32_t span = RACK_RIGHT_ANGLE - RACK_LEFT_ANGLE;
+    int32_t towards = RACK_SWITCH_ON_LEFT ? -span : span;     // the angle sign towards the switch
     TickType_t start_time;
-    uint16_t angle;
     uint8_t found = 0;
 
     rack_homed = 0;
     if (!BOX_GRIPPER_SLIDE_SWITCH_ENABLED)
-        return 0;   // no switch: the middle stays at PINION_START_ANGLE
+        return 0;   // no switch: RACK_LEFT_ANGLE / RACK_RIGHT_ANGLE stay
     if (BoxGripperSlideSwitchPressed()) {
-        SlideGripperBy(hw, away * RACK_HOMING_CLEAR_MM);
+        JogRack(hw, towards > 0 ? -RACK_HOMING_CLEAR_DEG : RACK_HOMING_CLEAR_DEG);
         if (BoxGripperSlideSwitchPressed())
             return 0;   // stuck or a wrong input: never home on it
     }
 
     StartDynamixel(hw, GRIPPER_PINION, RACK_HOMING_SPEED);
-    hw->dynamixel_ax->SetAngle(pinion->usart, pinion->id, RACK_SWITCH_SIDE_ANGLE);
+    hw->dynamixel_ax->SetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id,
+                               towards > 0 ? PINION_MAX_ANGLE : 0);
     start_time = xTaskGetTickCount();
     while (xTaskGetTickCount() - start_time < pdMS_TO_TICKS(RACK_HOMING_TIMEOUT_MS)) {
         if (BoxGripperSlideSwitchPressed()) {
@@ -393,18 +443,22 @@ static uint8_t HomeRack(const struct hw_instance_s* hw)
         vTaskDelay(2);
     }
     // Stop at the present angle: on the switch, or wherever the pinion is without it
-    if (hw->dynamixel_ax->GetAngle(pinion->usart, pinion->id, &angle) != 0)
+    if (!ReadRack(hw))
         return 0;
-    hw->dynamixel_ax->SetAngle(pinion->usart, pinion->id, angle);
+    hw->dynamixel_ax->SetAngle(hw->bus_devices[GRIPPER_PINION].usart, hw->bus_devices[GRIPPER_PINION].id, rack_angle);
     if (!found)
         return 0;
-
-    int32_t middle = (int32_t)angle + away * (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
-    if (middle < 0 || middle > PINION_MAX_ANGLE)
-        return 0;       // RACK_LENGTH_MM does not fit the pinion travel
-    pinion_middle_angle = middle;
+    if (RACK_SWITCH_ON_LEFT) {
+        rack_left_angle = rack_angle;
+        rack_right_angle = rack_angle + span;
+    } else {
+        rack_right_angle = rack_angle;
+        rack_left_angle = rack_angle - span;
+    }
+    if (rack_right_angle < 0 || rack_right_angle > PINION_MAX_ANGLE || rack_left_angle < 0 || rack_left_angle > PINION_MAX_ANGLE)
+        return 0;   // the span does not fit the pinion from this switch angle
     rack_homed = 1;
-    return SetDynamixelAngle(hw, GRIPPER_PINION, PINION_SPEED, (uint16_t)middle);
+    return SlideGripper(hw, 0);
 }
 
 static uint8_t RotateGripper(const struct hw_instance_s* hw, uint8_t horizontal)
@@ -468,13 +522,14 @@ static uint8_t BuildDoor(const struct hw_instance_s* hw)
     if (hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) != HeightToSteps(BOX_GRIPPER_UP_MM) &&
         !MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM))
         return 0;
+    if (!SlideGripper(hw, DOOR_LEFT_MM)) return 0;                          //    and the rack to the left
     if (!RotateGripper(hw, 0)) return 0;                                    // 1. vertical
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 2. boxes on the floor
     ReleaseBox(hw, BOX_LEFT);                                               // 3. left box stays
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 4. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 5. 5 cm backward
-    if (!SlideGripperBy(hw, DOOR_SLIDE_MM)) return 0;                       // 6. rack to the right
+    if (!SlideGripper(hw, DOOR_RIGHT_MM)) return 0;                         // 6. rack to the right
     if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 7. 5 cm forward
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 8. down,
@@ -482,7 +537,8 @@ static uint8_t BuildDoor(const struct hw_instance_s* hw)
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 9. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 10. 5 cm backward
-    if (!RotateGripper(hw, 1)) return 0;                                    // 11. horizontal
+    if (!SlideGripper(hw, DOOR_TOP_MM)) return 0;                           // 11. rack to the middle,
+    if (!RotateGripper(hw, 1)) return 0;                                    //     horizontal
     if (!MoveVerticalLocked(hw, DOOR_TOP_HEIGHT_MM)) return 0;              // 12. height over the towers
     if (!DriveAlongX(WALL_APPROACH_M, WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 13. 5 cm forward
@@ -583,6 +639,15 @@ static void Task(void *arg)
         break;
       case GRIPPER_CMD_SLIDE:
         gripper_cmd_status = SlideGripper(hw, rack_distance_mm);
+        break;
+      case GRIPPER_CMD_RACK_JOG:
+        gripper_cmd_status = JogRack(hw, rack_jog_deg);
+        break;
+      case GRIPPER_CMD_RACK_READ:
+        gripper_cmd_status = ReadRack(hw);
+        break;
+      case GRIPPER_CMD_RACK_SET_LIMIT:
+        gripper_cmd_status = SetRackLimit(hw, rack_limit_side);
         break;
       default:
         continue;
