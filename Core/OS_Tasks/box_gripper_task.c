@@ -44,7 +44,7 @@
 uint8_t gripper_state;                      // BOARD_TOGGLE_GRIPPER: 0 - close, 1 - cycle
 volatile uint8_t gripper_cmd = GRIPPER_CMD_NONE;
 volatile uint8_t gripper_cmd_status = 0;    // 1 - reached, 0 - timeout, bus error or the other stepper is moving
-uint8_t gripper_height;                     // mm from the power-on position
+uint16_t gripper_height;                    // BOARD_GRIPPER_VERTICAL: mm above the floor
 uint8_t cursor_pos;                         // 1 - horizontal, otherwise vertical
 int32_t rack_distance_mm;                   // from the middle of the rack (before its homing - from PINION_START_ANGLE)
 
@@ -94,10 +94,10 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define HOMING_TIMEOUT_MS           20000
 #define HOMING_LOCK_WAIT_MS         30000   // the grail lift homes at startup too (up to ~22 s)
 
-/* BOARD_BOX_GRIPPER_GET_WALL / PUT_WALL. TODO: the heights are not set yet, mm above the floor */
-#define WALL_PICK_HEIGHT_MM         0       // get, step 1: the height of the boxes
-#define WALL_LIFT_HEIGHT_MM         20      // get, step 6: the height the wall is lifted to
-#define WALL_PUT_HEIGHT_MM          0       // put, step 1: the height of the boxes
+/* BOARD_BOX_GRIPPER_GET_WALL / PUT_WALL heights, mm above the floor */
+#define WALL_PICK_HEIGHT_MM         BOX_GRIPPER_DOWN_MM     // get, step 1: the height of the boxes
+#define WALL_LIFT_HEIGHT_MM         BOX_GRIPPER_UP_MM       // get, step 6: the height the wall is lifted to
+#define WALL_PUT_HEIGHT_MM          BOX_GRIPPER_DOWN_MM     // put, step 1: the height of the boxes
 #define WALL_APPROACH_M             0.05f   // get step 4 forward, put step 5 backward, along the robot x axis
 #define WALL_APPROACH_SPEED_MS      0.03f   // slow
 #define WALL_APPROACH_TIMEOUT_MS    4000    // 0.05 m at 0.03 m/s takes ~1.7 s
@@ -105,8 +105,8 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 
 /* BOARD_BOX_GRIPPER_BUILD_DOOR. TODO: the values are not set yet */
 #define DOOR_SLIDE_MM               20      // step 6: the rack to the right, mm (the sign sets the direction)
-#define DOOR_TOP_HEIGHT_MM          20      // step 12: the height to bring the top box to the towers
-#define DOOR_TOP_PLACE_HEIGHT_MM    15      // the height the top box is put down on the towers
+#define DOOR_TOP_HEIGHT_MM          (BOX_GRIPPER_DOWN_MM + 20)  // step 12: the height to bring the top box to the towers
+#define DOOR_TOP_PLACE_HEIGHT_MM    (BOX_GRIPPER_DOWN_MM + 15)  // the height the top box is put down on the towers
 #define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM  // step 16: the height after the door is built
 
 /* Pump / valve pairs of the box gripper from left to right, as pump_outputs / valve_outputs in terminal_cmd_handlers.c */
@@ -247,7 +247,7 @@ static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_pos
     return reached;
 }
 
-static uint8_t MoveVertical(const struct hw_instance_s* hw, uint8_t height_mm)
+static uint8_t MoveVertical(const struct hw_instance_s* hw, uint16_t height_mm)
 {
     return MoveVerticalTo(hw, HeightToSteps(height_mm));
 }
@@ -345,7 +345,7 @@ static uint8_t MoveVerticalStepsLocked(const struct hw_instance_s* hw, int32_t t
     return reached;
 }
 
-static uint8_t MoveVerticalLocked(const struct hw_instance_s* hw, uint8_t height_mm)
+static uint8_t MoveVerticalLocked(const struct hw_instance_s* hw, uint16_t height_mm)
 {
     return MoveVerticalStepsLocked(hw, HeightToSteps(height_mm));
 }

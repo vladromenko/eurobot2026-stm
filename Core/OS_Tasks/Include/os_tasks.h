@@ -76,13 +76,12 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 #define GRIPPER_CMD_HOME            8
 
 /* Box gripper, shared by the terminal commands and the box_gripper_task.c sequences */
-/* Stepper 1 heights, mm above the floor. The rail is 240 mm, at its bottom the boxes are assumed to touch
-   the floor. The top (BOX_GRIPPER_TOP_MM) is the upper switch, or without it the power-on position.
-   TODO: UP_MM not calibrated */
-#define BOX_GRIPPER_TOP_MM          240     // the top of the rail: the upper switch / the power-on position
+/* Stepper 1 heights of the gripper, mm above the floor, measured on the robot. The top (BOX_GRIPPER_TOP_MM)
+   is the upper switch, or without it the power-on position. The gripper never goes below BOX_GRIPPER_DOWN_MM */
+#define BOX_GRIPPER_TOP_MM          330     // the upper switch / the power-on position
 #define BOX_GRIPPER_START_MM        BOX_GRIPPER_UP_MM   // the height after homing, before the match
-#define BOX_GRIPPER_UP_MM           40      // the boxes can rotate without touching the ground
-#define BOX_GRIPPER_DOWN_MM         0       // the boxes touch the ground
+#define BOX_GRIPPER_UP_MM           270     // working height: the boxes are lifted and can rotate
+#define BOX_GRIPPER_DOWN_MM         210     // the boxes touch the floor
 /* Three pumps, 0 to 2 from left to right: pump / valve pairs PO1/PO2, PO3/PO4, PO5/PO6 */
 #define BOX_GRIPPER_PUMPS           3
 /* A pump that is turned off opens its valve for this time to release the vacuum */

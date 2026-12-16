@@ -53,7 +53,7 @@ extern volatile uint8_t wall_gripper_cmd;
 extern volatile uint8_t wall_gripper_cmd_status;
 extern volatile uint8_t grail_cmd;
 extern volatile uint8_t grail_cmd_status;
-extern uint8_t gripper_height;
+extern uint16_t gripper_height;
 extern uint8_t cursor_pos;
 extern int32_t rack_distance_mm;
 extern volatile uint8_t grail_pick_toggle;
@@ -696,9 +696,13 @@ static void ToggleGrailShelfGripper(uint8_t* data, uint8_t data_length)
 
 static void GripperVertical(uint8_t* data, uint8_t data_length)
 {
-  /*  data[0] - height, mm from the power-on position (Stepper 1)  */
-  if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE)
-    gripper_height = data[0];
+  /*  Height of the box gripper (Stepper 1), mm above the floor: uint16 (or 1 byte from the older tools)  */
+  if(data_length >= 1 && gripper_cmd == GRIPPER_CMD_NONE){
+    if(data_length >= 2)
+      ByteTo_Word16(data, &gripper_height);
+    else
+      gripper_height = data[0];
+  }
   RunGripperCmd(BOARD_GRIPPER_VERTICAL, (data_length >= 1) ? GRIPPER_CMD_VERTICAL : GRIPPER_CMD_NONE, 7000);
 }
 

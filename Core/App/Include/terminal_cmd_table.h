@@ -74,7 +74,7 @@
 #define BOARD_TOGGLE_GRAIL_SHELF_GRIPPER    0x1F    /* [31] Toggle the grail table servo (PWM6) between away and under the grail */
 #define BOARD_GRAIL_LIFT_UP                 0x20    /* [32] Raise the grail lift (Stepper 2) by N mm */
 #define BOARD_GRAIL_LIFT_DOWN               0x21    /* [33] Lower the grail lift (Stepper 2) by N mm */
-#define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm from the power-on position */
+#define BOARD_GRIPPER_VERTICAL              0x22    /* [34] Gripper height (Stepper 1), mm above the floor (uint16) */
 #define BOARD_TOGGLE_CURSOR                 0x23    /* [35] Cursor dynamixel: 1 horizontal, 0 vertical; answers status, bus error, angle */
 #define BOARD_GRIPPER_SLIDE                 0x24    /* [36] Slide the gripper along the rack (pinion dynamixel), int32 mm */
 #define BOARD_POWER_ON_VALVES               0x25    /* [37] [mask 0..15] Turn on valves, bits 0-3 = power outputs 2/4/6/8; no data - valves 1-3 */
