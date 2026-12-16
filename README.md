@@ -255,8 +255,8 @@ servo lift — `SERVO_LIFT_TOP_ANGLE`). Входы всех четырёх ко�
 **Выстрел** (`GUN_FIRE`, `GunTask`, [gun_task.c](Core/OS_Tasks/gun_task.c) `GunUpdate()`): импеллер включается
 на `GUN_IMPELLER_DUTY_PCT` (заглушка, 75 %); через `GUN_SPIN_UP_MS` (2,5 с) серва магазина (PWM4/PD12)
 поворачивается вниз на `GUN_MAGAZINE_OPEN_ANGLE` — магазин открыт, шарики выпадают; через `GUN_DUMP_MS` (заглушка, 2 с)
-она возвращается в исходное положение `GUN_MAGAZINE_CLOSED_ANGLE`. Углы — заглушки 90° / 0° в
-[os_tasks.h](Core/OS_Tasks/Include/os_tasks.h), калибруются клавишами 6/7 и 8 в `./start.sh` (или `--magazine УГОЛ`).
+она возвращается в исходное положение `GUN_MAGAZINE_CLOSED_ANGLE`. Углы откалиброваны: открыт 120°, закрыт 80° (в
+[os_tasks.h](Core/OS_Tasks/Include/os_tasks.h)), перекалибровка — клавиши 6/7 и 8 в `./start.sh` (или `--magazine УГОЛ`).
 Команда отвечает `0x01` сразу, разгон и выброс идут в задаче без блокировок. Импеллер остаётся включённым до конца
 матча (`StopAllActuators()` по таймеру в `GameTask`, только в режиме игры), `BOARD_EMERGENCY_STOP` или отладочной
 `IMPELLER_OFF`; если это случилось до закрытия, магазин больше не двигается. Пока магазин открыт или идёт разгон,
