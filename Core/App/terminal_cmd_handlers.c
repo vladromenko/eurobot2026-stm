@@ -45,6 +45,8 @@
 #include "mpu6050.h"
 #include "robot_gpio_defines.h"
 #include "robot_behavior_routine.h"
+#include "board_hw_config.h"
+#include "i2c_master.h"
 
 extern uint8_t gripper_state;
 extern volatile uint8_t gripper_cmd;
@@ -53,6 +55,9 @@ extern volatile uint8_t wall_gripper_cmd;
 extern volatile uint8_t wall_gripper_cmd_status;
 extern volatile uint8_t grail_cmd;
 extern volatile uint8_t grail_cmd_status;
+extern volatile uint8_t grail_place_step;
+extern volatile uint8_t grail_servo_index;
+extern volatile uint8_t grail_servo_target;
 extern uint16_t gripper_height;
 extern uint8_t cursor_pos;
 extern int32_t rack_distance_mm;
@@ -447,13 +452,77 @@ static void GunFire(uint8_t* data, uint8_t data_length)
 static void GrailGripperPlaceGrail(uint8_t* data, uint8_t data_length)
 {
   /*
-   *  No data. GrailGripperTask: pick open, both lifts down, grab, stepper lift up, table under the grail,
-   *  both lifts up to their switches, down onto the table, release, back up.
-   *  Answers after the sequence: 1 - done, 0 - lifts not homed, a step failed, timeout or busy.
+   *  No data. GrailGripperTask: pick open, table up, both lifts down, grab, the table down while both lifts
+   *  go up by 10 cm, release.
+   *  Answers after the sequence: [status: 1 - done, 0 - not done; the last step started: 1..6,
+   *  0 - lifts not homed, 0xFF - Stepper 2 busy (the box gripper moves)]. A step that fails stops it there.
    */
+  struct terminal_response_s terminal_response;
+
   (void)data;
   (void)data_length;
-  RunTaskCmd(&grail_cmd, &grail_cmd_status, BOARD_GRAIL_GRIPPER_PLACE_GRAIL, GRAIL_CMD_PLACE, 60000);
+  terminal_response.cmd = BOARD_GRAIL_GRIPPER_PLACE_GRAIL;
+  terminal_response.data[0] = WaitTaskCmd(&grail_cmd, &grail_cmd_status, GRAIL_CMD_PLACE, 60000);
+  terminal_response.data[1] = grail_place_step;
+  terminal_response.data_length = 2;
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void GrailServoSetAngle(uint8_t* data, uint8_t data_length)
+{
+  /*
+   *  data[0] - servo: 0 pick, 1 table, 2 servo lift (no limits); data[1] - angle, deg 0..180.
+   *  No data - only the angles. For the calibration: answers after the move (0.5 s, no feedback).
+   *  Response: [status (1 - moved, 0 - bad request, busy or no data), pick, table, lift - the last angles sent]
+   */
+  struct terminal_response_s terminal_response;
+  uint8_t angles[GRAIL_SERVOS];
+  uint8_t valid = (data_length >= 2 && data[0] < GRAIL_SERVOS);     // any angle 0..255: no limit for the calibration
+
+  if(valid && grail_cmd == GRAIL_CMD_NONE){
+    grail_servo_index = data[0];
+    grail_servo_target = data[1];
+  }
+  terminal_response.cmd = BOARD_GRAIL_SERVO_SET_ANGLE;
+  terminal_response.data[0] = valid ? WaitTaskCmd(&grail_cmd, &grail_cmd_status, GRAIL_CMD_SERVO, 2000) : 0;
+  GrailServoAngles(angles);
+  for(uint8_t i = 0; i < GRAIL_SERVOS; ++i)
+    terminal_response.data[1 + i] = angles[i];
+  terminal_response.data_length = 1 + GRAIL_SERVOS;
+  Terminal.SendResponse(&terminal_response);
+}
+
+static void PCA9685Scan(uint8_t* data, uint8_t data_length)
+{
+  /*
+   *  No data. Checks the PCA9685 expansion board: its bus (GRAIL_PCA9685_I2C, I2C1 for now) is reset, the PCA9685
+   *  initialized again, then every
+   *  7-bit address 0x08..0x77 is probed by a one-byte register read.
+   *  Response: [PCA9685 init status (int8: 0 ok, -2 timeout, -3 no answer, -4 bus error), count, addresses...]
+   */
+  struct terminal_response_s terminal_response;
+  uint8_t value, count = 0;
+  int status;
+
+  (void)data;
+  (void)data_length;
+
+  vTaskSuspendAll();
+  GRAIL_PCA9685_I2C_INIT();     // clears a bus left busy by a cut transfer
+  xTaskResumeAll();
+  status = GrailPca9685Init();
+  for(uint8_t address = 0x08; address <= 0x77 && 2U + count < TERMINAL_MAX_DATA_LENGTH; ++address){
+    vTaskSuspendAll();
+    if(I2C_Master_Read(GRAIL_PCA9685_I2C, address, 0x00, &value, 1) == I2C_MASTER_OK)
+      terminal_response.data[2 + count++] = address;
+    xTaskResumeAll();
+  }
+
+  terminal_response.cmd = BOARD_PCA9685_SCAN;
+  terminal_response.data[0] = (uint8_t)(int8_t)status;
+  terminal_response.data[1] = count;
+  terminal_response.data_length = 2 + count;
+  Terminal.SendResponse(&terminal_response);
 }
 
 static void GetImu(uint8_t* data, uint8_t data_length)
@@ -832,7 +901,7 @@ static void GetLimitSwitches(uint8_t* data, uint8_t data_length)
 
   terminal_response.cmd = BOARD_GET_LIMIT_SWITCHES;
   terminal_response.data[0] = (BOX_GRIPPER_TOP_SWITCH_ENABLED ? 1 : 0) | (BOX_GRIPPER_SLIDE_SWITCH_ENABLED ? 2 : 0)
-                              | (GRAIL_SWITCHES_ENABLED ? 4 : 0);
+                              | (GRAIL_TOP_SWITCH_ENABLED ? 4 : 0) | (GRAIL_SERVO_LIFT_SWITCH_ENABLED ? 8 : 0);
   terminal_response.data[1] = BoxGripperTopSwitchPressed();
   terminal_response.data[2] = BoxGripperSlideSwitchPressed();
   terminal_response.data[3] = GrailTopSwitchPressed();
@@ -934,7 +1003,9 @@ void (*terminal_cmd_handlers[TERMINAL_CMD_TABLE_SIZE])(uint8_t* data, uint8_t da
                                                                                               [BOARD_GET_LIMIT_SWITCHES] = GetLimitSwitches,
                                                                                               [BOARD_RACK_JOG] = RackJog,
                                                                                               [BOARD_RACK_GET] = RackGet,
-                                                                                              [BOARD_RACK_SET_LIMIT] = RackSetLimit
+                                                                                              [BOARD_RACK_SET_LIMIT] = RackSetLimit,
+                                                                                              [BOARD_GRAIL_SERVO_SET_ANGLE] = GrailServoSetAngle,
+                                                                                              [BOARD_PCA9685_SCAN] = PCA9685Scan
                                                                                             };
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

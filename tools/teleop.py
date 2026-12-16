@@ -22,6 +22,9 @@ CURSOR_ID = 13  # box gripper rotation, Dynamixel AX on USART3
 # Sequences (one command runs several mechanisms), started once from the command line
 SEQUENCES = {'get-wall': (0x0A, 16.0), 'put-wall': (0x0B, 16.0), 'build-door': (0x0F, 62.0), 'gun-fire': (0x12, 1.0),
              'place-grail': (0x13, 62.0), 'home': (0x2A, 32.0)}  # name: (code, answer timeout s)
+# PLACE_GRAIL steps (grail_gripper_task.c PlaceGrail()) for its second answer byte
+GRAIL_STEPS = {1: 'pick открыть', 2: 'столик поднять', 3: 'оба лифта вниз: шаговик не доехал', 4: 'pick закрыть',
+               5: 'столик опустить, лифты вверх на 10 см: шаговик не доехал', 6: 'pick открыть: отпустить'}
 # Debug commands at the end of terminal_cmd_table.h: the mechanisms one by one
 BOARD_TOGGLE_GRIPPER = 0x17
 BOARD_POWER_ON_PUMPS = 0x18
@@ -185,6 +188,12 @@ class Robot:
             data = self.request(command)
         finally:
             self.timeout = saved
+        if name == 'place-grail' and len(data) == 2:
+            # [status, the last step started]: where PLACE_GRAIL stopped
+            step = {0: 'лифты не откалиброваны', 0xFF: 'Stepper 2 занят гриппером коробок'}.get(data[1], f'шаг {data[1]}')
+            if data[0] != 1:
+                raise RuntimeError(f'{name}: не выполнено, остановился: {step} ({GRAIL_STEPS.get(data[1], "?")})')
+            return f'{name}: выполнено'
         if data != b'\x01':
             raise RuntimeError(f'{name}: не выполнено (шаг не удался, таймаут или механизм занят)')
         return f'{name}: выполнено'
@@ -208,8 +217,8 @@ class Robot:
             raise RuntimeError(f'длина ответа {len(data)} вместо 9')
         names = ('высота коробок (GPIO28/PC14)', 'рейка (GPIO7/PD1)', 'stepper lift грааля (GPIO8/PD0)',
                  'servo lift грааля (GPIO6/PC11)')
-        # Enabled mask: bit 0 box gripper top, bit 1 rack, bit 2 both grail lifts
-        enabled = (data[0] & 1, data[0] & 2, data[0] & 4, data[0] & 4)
+        # Enabled mask: bit 0 box gripper top, bit 1 rack, bit 2 grail stepper lift, bit 3 grail servo lift
+        enabled = (data[0] & 1, data[0] & 2, data[0] & 4, data[0] & 8)
         lines = ['концевики (читаются всегда; «выкл» - прошивка к нему не едет):']
         for name, on, pressed, homed in zip(names, enabled, data[1:5], data[5:9]):
             lines.append(f'  {name:<33}{"вкл " if on else "выкл"}  {"НАЖАТ  " if pressed else "отпущен"}  '

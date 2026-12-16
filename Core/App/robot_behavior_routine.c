@@ -33,6 +33,9 @@
 #include "spi_gpo_defines.h"
 #include "board_gpio_defines.h"
 #include "stm32f4xx_ll_gpio.h"
+#include "pca9685.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 struct robot_ctrl_s robot_ctrl;
 QueueHandle_t button_callbacks_queue_handle = NULL;
@@ -112,6 +115,12 @@ void StopAllActuators(void)
   PWM.Disable(PWM_OUTPUT_5);
   PWM.Disable(PWM_OUTPUT_6);
   PWM.Disable(PWM_OUTPUT_7);
+#if GRAIL_SERVOS_ON_PCA9685
+  /* The grail servos on the expansion board: no pulses on all its outputs. GrailGripperTask writes it too */
+  vTaskSuspendAll();
+  PCA9685.SetAllServoPulseUs(0);
+  xTaskResumeAll();
+#endif
   for (enum bus_devices_e dev = GRIPPER_TOP; dev <= GRIPPER_PINION; ++dev)
     hw->dynamixel_ax->TorqueDisable(hw->bus_devices[dev].usart, hw->bus_devices[dev].id);
 }

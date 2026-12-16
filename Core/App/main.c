@@ -49,6 +49,7 @@
 #include "hw_instance.h"
 #include "impeller.h"
 #include "pca9685.h"
+#include "robot_gpio_defines.h"
 #include "stm32f4xx_ll_usart.h"
 
 
@@ -162,7 +163,9 @@ int main(void)
   WallGripperTask.CreateTask(1);
   GunTask.CreateTask(1);
   GrailGripperTask.CreateTask(1);
-  ImuTask.CreateTask(1);
+#if !GRAIL_PCA9685_ON_I2C1
+  ImuTask.CreateTask(1);    // I2C1 is taken by the PCA9685 expansion board for now
+#endif
 #endif
   Dbg("[init] tasks created\r\n");
   // Experimental_Task_1.CreateTask(1);

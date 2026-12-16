@@ -53,7 +53,7 @@
 #define BOARD_GUN_FIRE                      0x12    /* [18] Impeller on, 8 s spin-up, magazine opens, balls fall out, magazine closes; answers 1 at once */
 
 /*  Grail gripper: pick (PWM5), table (PWM6) and lift (PWM7) servos, stepper lift on Stepper 2  */
-#define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Grab, lift to the top switches, put on the table; answers after the sequence */
+#define BOARD_GRAIL_GRIPPER_PLACE_GRAIL     0x13    /* [19] Pick open, table up, lifts down, grab, table down + lifts up 10 cm, release; answers status, last step (1..6, 0 not homed, 0xFF busy) */
 
 /* Imu sensor */
 #define BOARD_GET_IMU                       0x14    /* [20] Last MPU-6050 sample: accel g, gyro deg/s, temperature */
@@ -89,9 +89,11 @@
 #define BOARD_RACK_JOG                      0x2D    /* [45] Slider: slowly by int16 pinion deg, no rack limits; answers status + BOARD_RACK_GET data */
 #define BOARD_RACK_GET                      0x2E    /* [46] Slider: status, pinion angle, left end angle, right end angle (int32), angle (uint16) */
 #define BOARD_RACK_SET_LIMIT                0x2F    /* [47] Slider: the pinion angle here is the left (0) or the right (1) end of the rack */
+#define BOARD_GRAIL_SERVO_SET_ANGLE         0x30    /* [48] [servo 0 pick / 1 table / 2 lift, angle 0..255 deg, no limit]; answers status, the three last angles */
+#define BOARD_PCA9685_SCAN                  0x31    /* [49] PCA9685 bus (I2C1 for now) reset, PCA9685 init again; answers int8 init status, count, the 7-bit addresses that answer */
 
 /*  Do not forget to update the table size with the last one command! */
-#define TERMINAL_CMD_TABLE_SIZE             (BOARD_RACK_SET_LIMIT + 1)
+#define TERMINAL_CMD_TABLE_SIZE             (BOARD_PCA9685_SCAN + 1)
 
 #ifdef __cplusplus
 }

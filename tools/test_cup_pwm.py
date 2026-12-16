@@ -9,7 +9,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'Core/OS_Tasks/grail_gripper_task.c').read_text()
-constants = '\n'.join(re.findall(r'^#define GRAIL_(?:PICK|TABLE|SERVO)_[^\n]+', source, re.M))
+# The board outputs PWM5/6/7 (GRAIL_SERVOS_ON_PCA9685 0): the PCA9685 channel defines are left out
+constants = '\n'.join(line for line in re.findall(r'^#define GRAIL_(?:PICK|TABLE|SERVO)_[^\n]+', source, re.M)
+                      if 'PCA9685' not in line)
+constants = '#define GRAIL_SERVOS_ON_PCA9685 0\ntypedef enum rc_servo_e grail_servo_t;\n' + constants
 toggle = ''.join('static void ' + name + source.split('static void ' + name, 1)[1].split('\n}\n', 1)[0] + '\n}\n'
                  for name in ('SetServo', 'ToggleServo'))
 pwm_header = r'''
@@ -41,18 +44,20 @@ const struct pwm_s PWM = {arr,set,frequency,enable,enable};
 #include RC_SOURCE
 '''
 main = r'''
+/* The pulse of an angle as rc_servo.c computes it; ARR 19999 at 50 Hz makes the CC value equal to it */
+#define US(angle) (500 + (angle) * 2000 / 180)
 int main(void) {
  uint8_t pick = GRAIL_SERVO_START_ANGLE, table = GRAIL_SERVO_START_ANGLE;
  assert(GRAIL_PICK_SERVO_CH == RC_SERVO_5 && GRAIL_TABLE_SERVO_CH == RC_SERVO_6 && GRAIL_SERVO_LIFT_CH == RC_SERVO_7);
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 2500 && pulse[P6] == 0);
+ assert(pulse[P5] == US(GRAIL_PICK_OPEN_ANGLE) && pulse[P6] == 0);
  ToggleServo(GRAIL_TABLE_SERVO_CH,GRAIL_TABLE_AWAY_ANGLE,GRAIL_TABLE_UNDER_ANGLE,&table);
- assert(pulse[P5] == 2500 && pulse[P6] == 2500);
+ assert(pulse[P5] == US(GRAIL_PICK_OPEN_ANGLE) && pulse[P6] == US(GRAIL_TABLE_UNDER_ANGLE));
  ToggleServo(GRAIL_PICK_SERVO_CH,GRAIL_PICK_CLOSED_ANGLE,GRAIL_PICK_OPEN_ANGLE,&pick);
- assert(pulse[P5] == 500 && pulse[P6] == 2500);
+ assert(pulse[P5] == US(GRAIL_PICK_CLOSED_ANGLE) && pulse[P6] == US(GRAIL_TABLE_UNDER_ANGLE));
  ToggleServo(GRAIL_TABLE_SERVO_CH,GRAIL_TABLE_AWAY_ANGLE,GRAIL_TABLE_UNDER_ANGLE,&table);
- assert(pulse[P5] == 500 && pulse[P6] == 500 && pulse[P7] == 0 && pulse[P8] == 0);
- puts("PASS: grail pick PWM5 / table PWM6 toggle independently, retained 500..2500 us, PWM7/PWM8 untouched");
+ assert(pulse[P5] == US(GRAIL_PICK_CLOSED_ANGLE) && pulse[P6] == US(GRAIL_TABLE_AWAY_ANGLE) && pulse[P7] == 0 && pulse[P8] == 0);
+ puts("PASS: grail pick PWM5 / table PWM6 toggle independently, pulses of the calibrated angles, PWM7/PWM8 untouched");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-cup-') as tmp:

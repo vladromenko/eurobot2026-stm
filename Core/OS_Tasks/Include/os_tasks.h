@@ -63,6 +63,12 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 /* grail_cmd values (grail_gripper_task.c) */
 #define GRAIL_CMD_NONE              0
 #define GRAIL_CMD_PLACE             1
+#define GRAIL_CMD_SERVO             2       // BOARD_GRAIL_SERVO_SET_ANGLE: grail_servo_index to grail_servo_target
+/* grail_servo_index values */
+#define GRAIL_SERVO_PICK            0
+#define GRAIL_SERVO_TABLE           1
+#define GRAIL_SERVO_LIFT            2
+#define GRAIL_SERVOS                3
 
 /* gripper_cmd values */
 #define GRIPPER_CMD_NONE            0
@@ -110,6 +116,10 @@ void IMU_GetDiag(int8_t* last_error, uint8_t* addr);
 /* BOARD_GUN_FIRE magazine angles, deg: calibrated with teleop keys 6/7 (BOARD_MAGAZINE_SET_ANGLE) */
 #define GUN_MAGAZINE_CLOSED_ANGLE   80      // the start position: the balls are held
 #define GUN_MAGAZINE_OPEN_ANGLE     120     // turned down to the end: the balls fall out
+
+/* Grail servos (grail_gripper_task.c): the last angles sent, GRAIL_SERVO_PICK / TABLE / LIFT */
+void GrailServoAngles(uint8_t angles[GRAIL_SERVOS]);
+int GrailPca9685Init(void);
 
 /* Box gripper height (box_gripper_task.c) */
 uint8_t BoxGripperTopSwitchPressed(void);

@@ -166,8 +166,9 @@ static struct motor_s motor[MOTORS_NUMBER] = {	[0].ll_tim_channel = LL_TIM_CHANN
 												[3].ll_tim_channel = LL_TIM_CHANNEL_CH4};
 
 /*	1 - the motor turns the other way: a bigger position still means the same direction in the tasks.
-	Stepper 1 (box gripper height): + is up in box_gripper_task.c, the motor drove it down	*/
-static const uint8_t reversed[MOTORS_NUMBER] = {[STEPPER_MOTOR_1] = 1};
+	Stepper 1 (box gripper height): + is up in box_gripper_task.c, the motor drove it down.
+	Stepper 2 (grail lift): + is up in grail_gripper_task.c, the motor drove it down too	*/
+static const uint8_t reversed[MOTORS_NUMBER] = {[STEPPER_MOTOR_1] = 1, [STEPPER_MOTOR_2] = 1};
 
 
 

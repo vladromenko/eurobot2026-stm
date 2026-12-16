@@ -31,7 +31,23 @@
    The inputs are read in any case for BOARD_GET_LIMIT_SWITCHES (./start.sh --switches) */
 #define	BOX_GRIPPER_TOP_SWITCH_ENABLED		1		// box gripper height: homed up to it at startup
 #define	BOX_GRIPPER_SLIDE_SWITCH_ENABLED	0		// TODO: 1 once the rack switch is connected
-#define	GRAIL_SWITCHES_ENABLED				0		// TODO: 1 once both grail lift switches are connected
+#define	GRAIL_TOP_SWITCH_ENABLED			1		// grail stepper lift: homed up to it at startup
+#define	GRAIL_SERVO_LIFT_SWITCH_ENABLED		0		// TODO: 1 once the grail servo lift switch is connected
+
+/* Grail servos (pick, table, servo lift): 1 - on the PCA9685 expansion board for the test (channels in grail_gripper_task.c),
+   0 - on the board outputs PWM5 / PWM6 / PWM7 */
+#define	GRAIL_SERVOS_ON_PCA9685				1
+#define	GRAIL_PCA9685_ADDR					0x40	// 7-bit I2C address, A5..A0 = 0
+/* The PCA9685 bus. TEMPORARY: 1 - I2C1 (PB8 SCL / PB9 SDA) instead of the IMU, ImuTask is not started;
+   0 - I2C2 (PB10 SCL / PB11 SDA) */
+#define	GRAIL_PCA9685_ON_I2C1				1
+#if GRAIL_PCA9685_ON_I2C1
+#define	GRAIL_PCA9685_I2C					I2C1
+#define	GRAIL_PCA9685_I2C_INIT				I2C1_Init
+#else
+#define	GRAIL_PCA9685_I2C					I2C2
+#define	GRAIL_PCA9685_I2C_INIT				I2C2_Init
+#endif
 
 /* Grail lift upper limit switch: homing of Stepper 2. TODO: the input and its level are not confirmed */
 #define	GRAIL_TOP_SWITCH_GPIO_PORT			GPIOD

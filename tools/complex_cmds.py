@@ -14,7 +14,7 @@ import termios
 import time
 import tty
 
-from teleop import BOARD_GET_COORD, SEQUENCES, Robot
+from teleop import BOARD_GET_COORD, Robot
 
 BOARD_BOX_GRIPPER_TURN_ON_PUMPS = 0x0C
 BOARD_BOX_GRIPPER_TURN_OFF_PUMPS = 0x0D
@@ -69,9 +69,9 @@ def seconds(value):
 
 
 def sequence(robot, name):
-    """Sequences answer after they finish: the code and the answer timeout are in teleop.SEQUENCES"""
-    command, timeout = SEQUENCES[name]
-    return status(robot, command, timeout=timeout)
+    """Sequences answer after they finish: teleop.Robot.sequence knows the codes, the answer timeouts and
+    where PLACE_GRAIL stopped"""
+    return robot.sequence(name)
 
 
 def coord(robot):
@@ -104,7 +104,7 @@ COMMANDS = {
     'down': (None, lambda r: status(r, BOARD_BOX_GRIPPER_DOWN, timeout=8.0), '0x11 гриппер коробок вниз'),
     'gun-fire': (None, lambda r: sequence(r, 'gun-fire'), '0x12 стрельба до конца матча / stop'),
     'place-grail': (None, lambda r: sequence(r, 'place-grail'),
-                    '0x13 грааль: схватить, поднять до концевиков, поставить на столик (до ~60 с)'),
+                    '0x13 грааль: схватить внизу, поднять на 10 см, отпустить (до ~60 с); при неудаче - на каком шаге'),
     'imu': (None, lambda r: r.get_imu(), '0x14 IMU: ускорения, скорости, температура'),
     'wall-get': (None, lambda r: status(r, BOARD_WALL_GRIPPER_GET_WALL, timeout=11.0),
                  '0x15 гриппер стен: открыть PWM1/2, 2 см вперёд, закрыть'),

@@ -47,6 +47,13 @@ static const struct{void(*ResetOutputPin)(uint32_t);} spi={reset};
 static const struct{void(*StopMotor)(int);void(*Disable)(int);} Stepper={stop_step,disable_step};
 static const struct{void(*SetOutput_CC)(int,uint32_t);void(*Disable)(int);} PWM={set_cc,disable_pwm};
 static const struct{void(*TurnOff)(void);} Impeller={turn_off};
+/* The grail servos on the PCA9685 expansion board: all its outputs off, written with the scheduler suspended */
+#define GRAIL_SERVOS_ON_PCA9685 1
+static int suspended,pca_off;
+static void vTaskSuspendAll(void){assert(!suspended);suspended=1;}
+static int xTaskResumeAll(void){assert(suspended);suspended=0;return 0;}
+static int pca_all(uint16_t us){assert(suspended && us==0);pca_off++;return 0;}
+static const struct{int(*SetAllServoPulseUs)(uint16_t);} PCA9685={pca_all};
 '''
 mid = r'''
 struct hw_instance_s{const typeof(maxon)* maxon;const typeof(dx)* dynamixel_ax;const typeof(spi)* spi_gpo;const struct bus_device_s* bus_devices;};
@@ -60,8 +67,8 @@ int main(void){
  uint32_t vacuum=SPI_GPO_ALL & ~(SPI_L6474_NRST1|SPI_L6474_NRST2|SPI_L6474_NRST3|SPI_L6474_NRST4);
  assert(outputs==(0xFFFFFF & ~vacuum));
  assert(stopped==3 && disabled==3 && pwm_disabled==123 && gpio_low==63);
- assert(maxon_zero==7 && maxon_disabled==7 && dx_disabled==15 && blower_off==1);
- puts("PASS: actual global stop zeroes/disables all Maxons, stepper 1/2, PWM1/2/4/5/6/7, vacuum outputs, Dynamixel torque and blower");
+ assert(maxon_zero==7 && maxon_disabled==7 && dx_disabled==15 && blower_off==1 && pca_off==1 && !suspended);
+ puts("PASS: actual global stop zeroes/disables all Maxons, stepper 1/2, PWM1/2/4/5/6/7, vacuum outputs, Dynamixel torque, PCA9685 grail servos and blower");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='eurobot-stop-') as tmp:
