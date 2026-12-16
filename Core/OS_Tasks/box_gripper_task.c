@@ -110,12 +110,13 @@ uint8_t rack_limit_side;                    // BOARD_RACK_SET_LIMIT: 0 - here is
 #define WALL_HOLD_MS                1000    // get step 5, put step 4
 
 /* BOARD_BOX_GRIPPER_BUILD_DOOR. TODO: the values are not set yet */
+#define DOOR_LIFT_HEIGHT_MM         BOX_GRIPPER_TOP_MM     // steps 0, 4, 9: as high as possible between the towers
 #define DOOR_LEFT_MM                (-RACK_LENGTH_MM / 2)  // step 0: the rack for the first tower, mm from the middle
 #define DOOR_RIGHT_MM               (RACK_LENGTH_MM / 2)   // step 6: the rack for the second tower
 #define DOOR_TOP_MM                 0                      // step 11: the rack for the box across the towers
-#define DOOR_TOP_HEIGHT_MM          (BOX_GRIPPER_DOWN_MM + 20)  // step 12: the height to bring the top box to the towers
-#define DOOR_TOP_PLACE_HEIGHT_MM    (BOX_GRIPPER_DOWN_MM + 15)  // the height the top box is put down on the towers
-#define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM  // step 16: the height after the door is built
+#define DOOR_TOP_HEIGHT_MM          DOOR_LIFT_HEIGHT_MM    // step 12: the height to bring the top box to the towers. TODO: calibrate
+#define DOOR_TOP_PLACE_HEIGHT_MM    DOOR_LIFT_HEIGHT_MM    // step 14: the height the top box is put down on the towers. TODO: calibrate
+#define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM    // step 16: the height after the door is built
 
 /* Pump / valve pairs of the box gripper from left to right (checked on the robot: the left one is PO5/PO6),
    as box_pump_outputs / box_valve_outputs in terminal_cmd_handlers.c */
@@ -518,15 +519,15 @@ static uint8_t GetWall(const struct hw_instance_s* hw)
    The robot starts with three horizontal boxes. Stops at the first failed step (the base is always stopped) */
 static uint8_t BuildDoor(const struct hw_instance_s* hw)
 {
-    /* 0. The boxes at the working height first, wherever the gripper is; steps 4 and 9 come back to it */
-    if (hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) != HeightToSteps(BOX_GRIPPER_UP_MM) &&
-        !MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM))
+    /* 0. The boxes at the top first, wherever the gripper is; steps 4 and 9 come back to it */
+    if (hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) != HeightToSteps(DOOR_LIFT_HEIGHT_MM) &&
+        !MoveVerticalLocked(hw, DOOR_LIFT_HEIGHT_MM))
         return 0;
     if (!SlideGripper(hw, DOOR_LEFT_MM)) return 0;                          //    and the rack to the left
     if (!RotateGripper(hw, 0)) return 0;                                    // 1. vertical
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 2. boxes on the floor
     ReleaseBox(hw, BOX_LEFT);                                               // 3. left box stays
-    if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 4. back up
+    if (!MoveVerticalLocked(hw, DOOR_LIFT_HEIGHT_MM)) return 0;             // 4. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 5. 5 cm backward
     if (!SlideGripper(hw, DOOR_RIGHT_MM)) return 0;                         // 6. rack to the right
@@ -534,7 +535,7 @@ static uint8_t BuildDoor(const struct hw_instance_s* hw)
         return 0;                                                           // 7. 5 cm forward
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 8. down,
     ReleaseBox(hw, BOX_MIDDLE);                                             //    middle box stays
-    if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 9. back up
+    if (!MoveVerticalLocked(hw, DOOR_LIFT_HEIGHT_MM)) return 0;             // 9. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 10. 5 cm backward
     if (!SlideGripper(hw, DOOR_TOP_MM)) return 0;                           // 11. rack to the middle,

@@ -303,7 +303,7 @@ int main(void) {
 
     /* BUILD_DOOR: the exact order of every hardware command */
     reset_sim();
-    const int start_steps = H(BOX_GRIPPER_UP_MM);
+    const int start_steps = H(DOOR_LIFT_HEIGHT_MM);
     set_position(start_steps);
     outputs = pumps;
     assert(BuildDoor(&hw) == 1);
@@ -327,9 +327,11 @@ int main(void) {
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 10 */
     EXPECT("pinion %d", (int)RACK_ANGLE(DOOR_TOP_MM));                          /* 11 the rack middle */
     EXPECT("cursor %d", CURSOR_HOR_ANGLE);
-    EXPECT("stepper to %d", H(DOOR_TOP_HEIGHT_MM));         /* 12 */
+    if (DOOR_TOP_HEIGHT_MM != DOOR_LIFT_HEIGHT_MM)          /* 12: no move when already there */
+        EXPECT("stepper to %d", H(DOOR_TOP_HEIGHT_MM));
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 13 */
-    EXPECT("stepper to %d", H(DOOR_TOP_PLACE_HEIGHT_MM));   /* 14 */
+    if (DOOR_TOP_PLACE_HEIGHT_MM != DOOR_TOP_HEIGHT_MM)     /* 14 */
+        EXPECT("stepper to %d", H(DOOR_TOP_PLACE_HEIGHT_MM));
     EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_1); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_2);
     EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_2);                                 /*    right: PO1/PO2 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 15 */
@@ -345,11 +347,11 @@ int main(void) {
     assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves) && !locked);
     assert(RACK_AT(RACK_ANGLE(DOOR_TOP_MM)));                                  /* 11. the rack ends in the middle */
 
-    /* BUILD_DOOR started below the working height (boxes on the floor): up to BOX_GRIPPER_UP_MM first */
+    /* BUILD_DOOR started below the top (boxes on the floor): up to DOOR_LIFT_HEIGHT_MM first */
     reset_sim();
     set_position(H(BOX_GRIPPER_DOWN_MM));
     assert(BuildDoor(&hw) == 1);
-    snprintf(text, sizeof(text), "stepper to %d", H(BOX_GRIPPER_UP_MM));
+    snprintf(text, sizeof(text), "stepper to %d", H(DOOR_LIFT_HEIGHT_MM));
     assert(find(text, 0) == 0);
     snprintf(text, sizeof(text), "pinion %d", (int)RACK_ANGLE(DOOR_LEFT_MM));
     assert(find(text, 0) == 1);
