@@ -42,10 +42,11 @@ harness = r'''
 int main(void) {
     const uint32_t pump[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
     const uint32_t valve[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
-    /* Box gripper: three pumps, bit i = pump i from the left, pairs PO1/PO2, PO3/PO4, PO5/PO6 */
+    /* Box gripper: three pumps, bit i = pump i from the left; the left pair is PO5/PO6, the right one PO1/PO2 */
+    const int box_pair[3] = {2, 1, 0};
     for (uint8_t mask = 0; mask < 8; ++mask) {
         uint32_t pumps = 0, valves = 0;
-        for (int i = 0; i < 3; ++i) if (mask & (1u << i)) { pumps |= pump[i]; valves |= valve[i]; }
+        for (int i = 0; i < 3; ++i) if (mask & (1u << i)) { pumps |= pump[box_pair[i]]; valves |= valve[box_pair[i]]; }
         uint8_t data[] = {mask};
 
         /* Valve polarity from os_tasks.h: the output op that closes / opens a valve, the output bits when closed */

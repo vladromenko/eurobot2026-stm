@@ -297,8 +297,8 @@ int main(void) {
     int slow = (int)(WALL_APPROACH_SPEED_MS * 1000 + 0.5f);
     EXPECT("cursor %d", CURSOR_VERT_ANGLE);                                     /* 1 */
     EXPECT("stepper to %d", H(BOX_GRIPPER_DOWN_MM));        /* 2 */
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_1); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_2);
-    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_2);                                 /* 3 left */
+    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_5); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_6);
+    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_6);                                 /* 3 left: PO5/PO6 */
     EXPECT("stepper to %d", start_steps);                                       /* 4 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 5 */
     EXPECT("pinion %d", PINION_START_ANGLE + (int)((float)DOOR_SLIDE_MM * PINION_MM_TO_DEG));  /* 6 */
@@ -312,8 +312,8 @@ int main(void) {
     EXPECT("stepper to %d", H(DOOR_TOP_HEIGHT_MM));         /* 12 */
     EXPECT("speed %d mm/s", slow); EXPECT("speed 0 mm/s");                      /* 13 */
     EXPECT("stepper to %d", H(DOOR_TOP_PLACE_HEIGHT_MM));   /* 14 */
-    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_5); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_6);
-    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_6);                                 /*    right */
+    EXPECT("reset 0x%x", (int)SPI_POWER_OUTPUT_1); EXPECT(OPEN_EVT, (int)SPI_POWER_OUTPUT_2);
+    EXPECT(CLOSE_EVT, (int)SPI_POWER_OUTPUT_2);                                 /*    right: PO1/PO2 */
     EXPECT("speed %d mm/s", -slow); EXPECT("speed 0 mm/s");                     /* 15 */
     EXPECT("cursor %d", CURSOR_HOR_ANGLE);                                      /* 16 */
     EXPECT("stepper to %d", H(DOOR_END_HEIGHT_MM));
@@ -325,6 +325,16 @@ int main(void) {
     }
     assert(base_speed == 0 && base_x < -WALL_APPROACH_M + 0.006f && base_x > -WALL_APPROACH_M - 0.006f);
     assert((outputs & pumps) == 0 && (outputs & valves) == CLOSED(valves) && !locked);
+
+    /* BUILD_DOOR started below the working height (boxes on the floor): up to BOX_GRIPPER_UP_MM first */
+    reset_sim();
+    set_position(H(BOX_GRIPPER_DOWN_MM));
+    dxl_angle[106] = PINION_START_ANGLE;
+    assert(BuildDoor(&hw) == 1);
+    snprintf(text, sizeof(text), "stepper to %d", H(BOX_GRIPPER_UP_MM));
+    assert(find(text, 0) == 0);
+    snprintf(text, sizeof(text), "cursor %d", CURSOR_VERT_ANGLE);
+    assert(find(text, 0) == 1);
 
     /* BUILD_DOOR: the rack cannot be read after step 5 - stop there, the base is stopped */
     reset_sim();

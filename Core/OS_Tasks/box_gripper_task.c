@@ -109,9 +109,10 @@ int32_t rack_distance_mm;                   // from the middle of the rack (befo
 #define DOOR_TOP_PLACE_HEIGHT_MM    (BOX_GRIPPER_DOWN_MM + 15)  // the height the top box is put down on the towers
 #define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM  // step 16: the height after the door is built
 
-/* Pump / valve pairs of the box gripper from left to right, as pump_outputs / valve_outputs in terminal_cmd_handlers.c */
-static const uint32_t box_pumps[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_5};
-static const uint32_t box_valves[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_6};
+/* Pump / valve pairs of the box gripper from left to right (checked on the robot: the left one is PO5/PO6),
+   as box_pump_outputs / box_valve_outputs in terminal_cmd_handlers.c */
+static const uint32_t box_pumps[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_1};
+static const uint32_t box_valves[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_2};
 #define BOX_ALL_PUMPS   (SPI_POWER_OUTPUT_1 | SPI_POWER_OUTPUT_3 | SPI_POWER_OUTPUT_5)
 #define BOX_ALL_VALVES  (SPI_POWER_OUTPUT_2 | SPI_POWER_OUTPUT_4 | SPI_POWER_OUTPUT_6)
 enum box_e { BOX_LEFT, BOX_MIDDLE, BOX_RIGHT };
@@ -463,13 +464,14 @@ static uint8_t GetWall(const struct hw_instance_s* hw)
    The robot starts with three horizontal boxes. Stops at the first failed step (the base is always stopped) */
 static uint8_t BuildDoor(const struct hw_instance_s* hw)
 {
-    /* Steps 4 and 9 come back to the height the gripper had at the start */
-    int32_t start_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
-
+    /* 0. The boxes at the working height first, wherever the gripper is; steps 4 and 9 come back to it */
+    if (hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1) != HeightToSteps(BOX_GRIPPER_UP_MM) &&
+        !MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM))
+        return 0;
     if (!RotateGripper(hw, 0)) return 0;                                    // 1. vertical
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 2. boxes on the floor
     ReleaseBox(hw, BOX_LEFT);                                               // 3. left box stays
-    if (!MoveVerticalStepsLocked(hw, start_position)) return 0;             // 4. back up
+    if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 4. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 5. 5 cm backward
     if (!SlideGripperBy(hw, DOOR_SLIDE_MM)) return 0;                       // 6. rack to the right
@@ -477,7 +479,7 @@ static uint8_t BuildDoor(const struct hw_instance_s* hw)
         return 0;                                                           // 7. 5 cm forward
     if (!MoveVerticalLocked(hw, BOX_GRIPPER_DOWN_MM)) return 0;             // 8. down,
     ReleaseBox(hw, BOX_MIDDLE);                                             //    middle box stays
-    if (!MoveVerticalStepsLocked(hw, start_position)) return 0;             // 9. back up
+    if (!MoveVerticalLocked(hw, BOX_GRIPPER_UP_MM)) return 0;               // 9. back up
     if (!DriveAlongX(WALL_APPROACH_M, -WALL_APPROACH_SPEED_MS, WALL_APPROACH_TIMEOUT_MS))
         return 0;                                                           // 10. 5 cm backward
     if (!RotateGripper(hw, 1)) return 0;                                    // 11. horizontal

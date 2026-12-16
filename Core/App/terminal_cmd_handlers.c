@@ -304,6 +304,10 @@ static const uint32_t pump_outputs[4] = {SPI_POWER_OUTPUT_1, SPI_POWER_OUTPUT_3,
                                          SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_7};
 static const uint32_t valve_outputs[4] = {SPI_POWER_OUTPUT_2, SPI_POWER_OUTPUT_4,
                                           SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_8};
+/* The box gripper pairs from left to right, as box_pumps / box_valves in box_gripper_task.c:
+   on the robot the left pump is PO5/PO6 and the right one PO1/PO2 */
+static const uint32_t box_pump_outputs[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_5, SPI_POWER_OUTPUT_3, SPI_POWER_OUTPUT_1};
+static const uint32_t box_valve_outputs[BOX_GRIPPER_PUMPS] = {SPI_POWER_OUTPUT_6, SPI_POWER_OUTPUT_4, SPI_POWER_OUTPUT_2};
 
 static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data_length)
 {
@@ -321,8 +325,8 @@ static void BoxGripperPumps(uint8_t cmd, uint8_t on, uint8_t* data, uint8_t data
 
   for(uint8_t i = 0; valid && i < BOX_GRIPPER_PUMPS; ++i){
     if(data[0] & (1U << i)){
-      pumps |= pump_outputs[i];
-      valves |= valve_outputs[i];
+      pumps |= box_pump_outputs[i];
+      valves |= box_valve_outputs[i];
     }
   }
   /* Touches only these loads, never the L6474 reset bits. */
