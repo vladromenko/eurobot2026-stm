@@ -201,18 +201,18 @@ static uint8_t SetDynamixelAngle(const struct hw_instance_s* hw, enum bus_device
 }
 
 /* Lowering uses a lower current, the driver is disabled after the move */
-/* Every move of Stepper 1 except the homing search goes through here: the target is kept within
-   [-VERTICAL_TRAVEL_MM, 0] from the upper switch */
+/* Every move of Stepper 1 except the homing search goes through here.
+   TODO: the travel limit [-VERTICAL_TRAVEL_MM, 0] from the upper switch is off for now */
 static uint8_t MoveVerticalTo(const struct hw_instance_s* hw, int32_t target_position)
 {
     int32_t current_position = hw->stepper->GetPresentPosisition(STEPPER_MOTOR_1);
     TickType_t start_time;
     uint8_t reached;
 
-    if (target_position > 0)
-        target_position = 0;
-    if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
-        target_position = -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS;
+    // if (target_position > 0)
+    //     target_position = 0;
+    // if (target_position < -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS)
+    //     target_position = -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS;
     if (target_position == current_position) {
         return 1;
     }
@@ -505,12 +505,11 @@ static void PrepareBeforeMatch(const struct hw_instance_s* hw)
 {
     hw->spi_gpo->ResetOutputPin(BOX_ALL_VALVES);
     hw->spi_gpo->ResetOutputPin(BOX_ALL_PUMPS);
-    // TODO: the rotation at the start is off for now: HomeAndPark(hw, 1) and RotateGripper(hw, 1) to restore it
     if (LIMIT_SWITCHES_ENABLED) {
         HomeRack(hw);
-        HomeAndPark(hw, 0);
+        HomeAndPark(hw, 1);
     } else {
-        // RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
+        RotateGripper(hw, 1);   // no switches: the gripper is assumed at the top at power-on
     }
 }
 
