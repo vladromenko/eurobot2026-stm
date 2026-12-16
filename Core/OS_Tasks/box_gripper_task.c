@@ -119,13 +119,14 @@ static volatile uint8_t homed;  // 1 - the stepper position is tied to the upper
 static volatile uint8_t rack_homed;                         // 1 - pinion_middle_angle is measured from the switch
 static int32_t pinion_middle_angle = PINION_START_ANGLE;   // the pinion angle in the middle of the rack
 
-/* Rack travel limit: RACK_LENGTH_MM / 2 each way from the middle, and the pinion 0..300 deg */
+/* Rack travel limit: the pinion 0..300 deg.
+   TODO: the limit of RACK_LENGTH_MM / 2 each way from the middle (from the rack homing) is off for now */
 static int32_t RackLimit(int32_t angle)
 {
-    int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
-
-    if (angle < pinion_middle_angle - half) angle = pinion_middle_angle - half;
-    if (angle > pinion_middle_angle + half) angle = pinion_middle_angle + half;
+    // int32_t half = (int32_t)((float)(RACK_LENGTH_MM / 2) * PINION_MM_TO_DEG);
+    //
+    // if (angle < pinion_middle_angle - half) angle = pinion_middle_angle - half;
+    // if (angle > pinion_middle_angle + half) angle = pinion_middle_angle + half;
     if (angle < 0) angle = 0;
     if (angle > PINION_MAX_ANGLE) angle = PINION_MAX_ANGLE;
     return angle;

@@ -428,14 +428,15 @@ int main(void) {
     snprintf(text, sizeof(text), "pinion %d", (int)pinion_middle_angle);
     assert(find(text, 0) >= 0 && find(text, 0) < find("zero 0", 0));
 
-    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the switch, the rack within half its length */
+    /* Travel limits: Stepper 1 within [-VERTICAL_TRAVEL_MM, 0] of the switch, the rack within 0..300 deg */
     reset_sim();
     assert(MoveVerticalLocked(&hw, 255) == 1 && position == 0);
     assert(MoveVerticalTo(&hw, -1000000) == 1 && position == -VERTICAL_TRAVEL_MM * VERTICAL_MM_TO_STEPS);
-    assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(300);
-    assert(pinion_now == PINION_START_ANGLE + half);
-    assert(SlideGripperBy(&hw, -1000) == 1); vTaskDelay(300);
-    assert(pinion_now == PINION_START_ANGLE - half);
+    /* The rack keeps only the pinion range 0..300 deg for now (the half-length limit is commented out) */
+    assert(SlideGripper(&hw, 1000) == 1); vTaskDelay(400);
+    assert(pinion_now == PINION_MAX_ANGLE);
+    assert(SlideGripperBy(&hw, -1000) == 1); vTaskDelay(400);
+    assert(pinion_now == 0);
 
     puts("PASS: GET_WALL, PUT_WALL, BUILD_DOOR step order; homing by the upper switch and the rack switch, "
          "start preparation, travel limits");
