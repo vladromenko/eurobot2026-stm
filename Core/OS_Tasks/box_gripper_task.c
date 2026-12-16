@@ -114,8 +114,8 @@ uint8_t rack_limit_side;                    // BOARD_RACK_SET_LIMIT: 0 - here is
 #define DOOR_LEFT_MM                (-RACK_LENGTH_MM / 2)  // step 0: the rack for the first tower, mm from the middle
 #define DOOR_RIGHT_MM               (RACK_LENGTH_MM / 2)   // step 6: the rack for the second tower
 #define DOOR_TOP_MM                 0                      // step 11: the rack for the box across the towers
-#define DOOR_TOP_HEIGHT_MM          DOOR_LIFT_HEIGHT_MM    // step 12: the height to bring the top box to the towers. TODO: calibrate
-#define DOOR_TOP_PLACE_HEIGHT_MM    DOOR_LIFT_HEIGHT_MM    // step 14: the height the top box is put down on the towers. TODO: calibrate
+#define DOOR_TOP_HEIGHT_MM          DOOR_LIFT_HEIGHT_MM-5  // step 12: the height to bring the top box to the towers. TODO: calibrate
+#define DOOR_TOP_PLACE_HEIGHT_MM    DOOR_LIFT_HEIGHT_MM-10 // step 14: the height the top box is put down on the towers. TODO: calibrate
 #define DOOR_END_HEIGHT_MM          BOX_GRIPPER_DOWN_MM    // step 16: the height after the door is built
 
 /* Pump / valve pairs of the box gripper from left to right (checked on the robot: the left one is PO5/PO6),
