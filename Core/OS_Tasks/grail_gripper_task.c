@@ -85,7 +85,7 @@ typedef enum rc_servo_e grail_servo_t;
 
 /* Stepper lift heights, mm above the floor, measured on the robot: the top is at the upper switch */
 #define GRAIL_LIFT_TOP_MM           310
-#define GRAIL_LIFT_BOTTOM_MM        165
+#define GRAIL_LIFT_BOTTOM_MM        155
 #define GRAIL_LIFT_MIDDLE_MM        ((GRAIL_LIFT_TOP_MM + GRAIL_LIFT_BOTTOM_MM) / 2)   // after the startup homing
 #define GRAIL_LIFT_TRAVEL_MM        (GRAIL_LIFT_TOP_MM - GRAIL_LIFT_BOTTOM_MM)
 
